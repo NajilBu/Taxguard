@@ -398,13 +398,13 @@ test('Company name setting updates the workspace and every login account',()=>{
   const {file}=fixture(),s=new Store(file,root);
   setupAdmin(s);
   const logo='data:image/png;base64,iVBORw0KGgo=';
-  s.saveUser({username:'staff',company_name:'Old name',role:'Staff',password:'secret1'});
+  s.saveUser({username:'staff',company_name:'Old name',role:'Staff',password:'secret12'});
   assert.deepEqual(s.saveCompanyProfile({name:'New Firm & Associates',logo,description:'Tax and accounting services'}),{name:'New Firm & Associates',logo,description:'Tax and accounting services'});
   assert.equal(s.getCompanyName(),'New Firm & Associates');
   assert.deepEqual(s.getCompanyProfile(),{name:'New Firm & Associates',logo,description:'Tax and accounting services'});
   assert.equal(s.getUsers().every(u=>u.company_name==='New Firm & Associates'),true);
   assert.equal(s.login('admin','taxguard2026').company,'New Firm & Associates');
-  assert.equal(s.login('staff','secret1').company,'New Firm & Associates');
+  assert.equal(s.login('staff','secret12').company,'New Firm & Associates');
   assert.throws(()=>s.saveCompanyName('   '),/Company name is required/);
   assert.equal(s.getCompanyProfile().description,'Tax and accounting services');
   assert.throws(()=>s.saveCompanyProfile({name:'Firm',logo,description:'x'.repeat(501)}),/500 characters/);
@@ -580,12 +580,18 @@ test('User account management: create new users, edit current user, safeguards, 
 
   // Validations: duplicate username, short password
   assert.throws(()=>s.saveUser({ username: 'jdelacruz', password: 'password123' }), /Username already exists/);
-  assert.throws(()=>s.saveUser({ username: 'newuser', password: '123' }), /Password must be at least 6 characters/);
+  assert.throws(()=>s.saveUser({ username: 'newuser', password: '1234567' }), /Password must be at least 8 characters/);
+  assert.throws(()=>s.saveUser({ username: 'newuser', password: 'password123', role: 'Owner' }), /Invalid user role/);
 
-  // Safeguards: cannot delete only active account
+  // The workspace must always retain at least one active administrator.
+  assert.throws(()=>s.saveUser({id:adminUser.id,username:adminUser.username,role:'Staff',is_active:1}),/only active administrator/);
+  assert.throws(()=>s.saveUser({id:adminUser.id,username:adminUser.username,role:'Admin',is_active:0}),/only active administrator/);
+  assert.throws(()=>s.deleteUser(adminUser.id),/only active administrator/);
+
+  // Staff can be deleted while the administrator remains protected.
   s.deleteUser(newStaff.id);
   assert.equal(s.getUsers().some(u=>u.id===newStaff.id), false);
-  assert.throws(()=>s.deleteUser(adminUser.id), /Cannot delete the only active user account/);
+  assert.throws(()=>s.deleteUser(adminUser.id), /Cannot delete the only active administrator/);
 
   // UI elements verified in database-ui.js
   const dbUiJs=fs.readFileSync(path.join(root,'database-ui.js'),'utf8');
@@ -595,6 +601,23 @@ test('User account management: create new users, edit current user, safeguards, 
   assert.equal(dbUiJs.includes('user-account-row'), true);
 
   s.close();
+});
+
+test('Landing page describes the current configurable calendar without a fixed demo range',()=>{
+  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  assert.match(html,/Configurable Multi-Year Calendar/);
+  assert.doesNotMatch(html,/Standard Calendar 2024.2026/);
+  assert.doesNotMatch(html,/tamper-resistant storage/);
+});
+test('Deleting a replaced primary administrator also disables its legacy login',()=>{
+  const {file}=fixture();const store=new Store(file,root);setupAdmin(store);
+  try{
+    store.saveUser({username:'backupadmin',password:'password123',role:'Admin',is_active:1});
+    const primary=store.getUsers().find(user=>user.username==='admin');
+    store.deleteUser(primary.id);
+    assert.throws(()=>store.login('admin','taxguard2026'),/Invalid username or password/);
+    assert.equal(store.login('backupadmin','password123').role,'Admin');
+  }finally{store.close();}
 });
 test('Each user profile picture persists separately and can be removed',()=>{
   const {file}=fixture();
@@ -661,6 +684,18 @@ test('Floating notifications render in Top Layer above modal backdrops and user 
   assert.equal(dbUiJs.includes('btn-confirm-create-user'), true);
   assert.equal(dbUiJs.includes('closeModal(m,()=>{'), true);
   assert.equal(dbUiJs.includes('notify(\'New user account created.\');'), true);
+});
+
+test('Every dialog close path uses the shared fade-out controller',()=>{
+  const dismissJs=fs.readFileSync(path.join(root,'dialog-dismiss.js'),'utf8');
+  const appJs=fs.readFileSync(path.join(root,'app.js'),'utf8');
+  const styleCss=fs.readFileSync(path.join(root,'style.css'),'utf8');
+  assert.equal(dismissJs.includes('HTMLDialogElement.prototype.close=function(returnValue){closeWithFade(this,returnValue);}'),true);
+  assert.equal(dismissJs.includes('window.closeWorkspaceDialog=(dialog,afterClose)=>closeWithFade'),true);
+  assert.equal(dismissJs.includes("dialog.classList.add('closing')"),true);
+  assert.equal(appJs.includes('if(window.closeWorkspaceDialog)return window.closeWorkspaceDialog(m,afterClose)'),true);
+  assert.equal(styleCss.includes('dialog.closing::backdrop{animation:backdropFadeOut'),true);
+  assert.equal(styleCss.includes('@media(prefers-reduced-motion:reduce)'),true);
 });
 
 test('Avatar initials resolve dynamically from username and firm (e.g. FeviRuth -> FR)', ()=>{

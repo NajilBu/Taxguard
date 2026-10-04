@@ -338,7 +338,6 @@ function openReportPreview(reportType,reportYear){
   const todayFormatted=new Date().toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'});
 
   m.classList.add('report-modal');
-  m.addEventListener('close',()=>m.classList.remove('report-modal'),{once:true});
 
   let reportTitle='';
   let reportSub='';
@@ -772,7 +771,7 @@ function openClientDocuments(clientId,parent){
     });
     dialog.querySelectorAll('[data-document-delete]').forEach(button=>button.onclick=()=>{
       const confirm=document.createElement('dialog');confirm.innerHTML='<h2>Delete document?</h2><p>This removes the stored copy.</p><div class="modal-actions"><button type="button" class="btn" id="keep-document">Keep</button><button type="button" class="btn primary" id="confirm-document-delete">Delete</button></div>';
-      document.body.append(confirm);const close=()=>{confirm.close();confirm.remove();};
+      document.body.append(confirm);const close=()=>closeModal(confirm,()=>confirm.remove());
       confirm.querySelector('#keep-document').onclick=close;
       confirm.querySelector('#confirm-document-delete').onclick=()=>{try{window.taxguardDB.deleteClientDocument(Number(button.dataset.documentDelete));close();renderDocuments();notify('Document deleted.');}catch(error){notify('Delete failed: '+error.message);}};
       confirm.showModal();
@@ -1033,7 +1032,7 @@ function openUserAccountModal(userId,initialData=null){
       <label for="user-input-password">${isEditing?'Change Password (leave blank to keep current)':'Account Password'}</label>
       <div class="input-with-icon" style="position:relative;display:flex;align-items:center">
         <span class="input-icon" style="position:absolute;left:13px;font-size:13px;color:#8899aa;pointer-events:none;user-select:none">🔒</span>
-        <input id="user-input-password" type="password" name="password" ${isEditing?'':'required'} minlength="6" value="${esc(passwordVal)}" placeholder="${isEditing?'Enter new password to change':'At least 6 characters'}" style="padding-left:36px;padding-right:42px;width:100%">
+        <input id="user-input-password" type="password" name="password" ${isEditing?'':'required'} minlength="8" value="${esc(passwordVal)}" placeholder="${isEditing?'Enter at least 8 characters to change':'At least 8 characters'}" style="padding-left:36px;padding-right:42px;width:100%">
         <button type="button" id="toggle-user-password" class="pw-toggle-btn" title="Show password" aria-label="Show password" style="position:absolute;right:8px;background:none;border:0;cursor:pointer;font-size:15px;color:#64748b;padding:4px 6px;line-height:1">👁</button>
       </div>
 
@@ -1049,6 +1048,7 @@ function openUserAccountModal(userId,initialData=null){
 
   m.classList.remove('closing');
   m.showModal();
+  m.addEventListener('close',()=>m.classList.remove('report-modal'),{once:true});
   const photoInput=m.querySelector('#user-photo-input');
   const photoPreview=m.querySelector('#user-photo-preview');
   const updatePhotoPreview=()=>{
@@ -1079,9 +1079,6 @@ function openUserAccountModal(userId,initialData=null){
 
   m.querySelector('#cancel-user-modal')?.addEventListener('click',()=>{
     closeModal(m,()=>{m.innerHTML='';});
-    try{m.close();}catch(e){}
-    m.classList.remove('closing');
-    m.innerHTML='';
   });
   m.querySelector('#delete-user-from-modal')?.addEventListener('click',()=>{
     confirmDeleteUser(user.id,user.username);
@@ -1123,9 +1120,9 @@ function openUserAccountModal(userId,initialData=null){
         notify('Error: Username already exists.');
         return;
       }
-      if(!password||password.trim().length<6){
-        if(errorAlert){errorAlert.textContent='Password must be at least 6 characters.';errorAlert.style.display='block';}
-        notify('Error: Password must be at least 6 characters.');
+      if(!password||password.trim().length<8){
+        if(errorAlert){errorAlert.textContent='Password must be at least 8 characters.';errorAlert.style.display='block';}
+        notify('Error: Password must be at least 8 characters.');
         return;
       }
 
@@ -1155,9 +1152,6 @@ function openUserAccountModal(userId,initialData=null){
       closeModal(m,()=>{
         m.innerHTML='';
       });
-      try{m.close();}catch(err){}
-      m.classList.remove('closing');
-      m.innerHTML='';
       render();
       notify('User account updated successfully.');
     }catch(err){
@@ -1227,10 +1221,7 @@ function confirmCreateUser(userData,onBack){
       closeModal(m,()=>{
         m.innerHTML='';
       });
-      try{m.close();}catch(e){}
       if(editor?.open)editor.close();
-      m.classList.remove('closing');
-      m.innerHTML='';
       render();
       notify('New user account created.');
     }catch(err){
@@ -1258,19 +1249,13 @@ function confirmDeleteUser(userId,username){
   m.showModal();
   m.querySelector('#cancel-delete-user')?.addEventListener('click',()=>{
     closeModal(m,()=>{m.innerHTML='';});
-    try{m.close();}catch(e){}
-    m.classList.remove('closing');
-    m.innerHTML='';
   });
   m.querySelector('#confirm-delete-user-btn')?.addEventListener('click',()=>{
     try{
       deleteWorkstationUser(userId);
       const editor=m.workspaceParent;
       closeModal(m,()=>{m.innerHTML='';});
-      try{m.close();}catch(e){}
       if(editor?.open)editor.close();
-      m.classList.remove('closing');
-      m.innerHTML='';
       render();
       notify(`User ${username} deleted.`);
     }catch(err){

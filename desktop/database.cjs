@@ -399,7 +399,8 @@ class Store {
     if(!/^[a-zA-Z0-9._ -]+$/.test(u))throw Error('Username must contain only letters, numbers, spaces, dots, dashes, or underscores.');
     const company=(user.company_name||'TaxGuard').trim();
     const validRoles=['Admin','Staff','Tax Associate','Auditor'];
-    const role=validRoles.includes(user.role)?user.role:'Staff';
+    if(user.role!==undefined&&!validRoles.includes(user.role))throw Error('Invalid user role.');
+    const role=user.role||'Staff';
     const active=user.is_active!==undefined?(user.is_active?1:0):1;
     const photo=user.profile_photo;
     const validatedPhoto=photo===undefined?undefined:validatedDataImage(photo,['image/png','image/jpeg','image/webp'],'Profile picture',2*1024*1024);
@@ -409,12 +410,16 @@ class Store {
       if(!Number.isSafeInteger(id)||id<=0)throw Error('Invalid user ID.');
       const existing=this.db.prepare('SELECT * FROM users WHERE id=?').get(id);
       if(!existing)throw Error('User account not found.');
+      if(existing.role==='Admin'&&existing.is_active===1&&(role!=='Admin'||active===0)){
+        const otherAdmins=this.db.prepare("SELECT COUNT(*) n FROM users WHERE role='Admin' AND is_active=1 AND id!=?").get(id)?.n;
+        if(!otherAdmins)throw Error('Cannot remove or deactivate the only active administrator.');
+      }
       if(active===0){
         const otherActive=this.db.prepare('SELECT COUNT(*) n FROM users WHERE is_active=1 AND id!=?').get(id)?.n;
         if(!otherActive)throw Error('Cannot deactivate the only active user account.');
       }
       if(user.password&&user.password.trim()){
-        if(user.password.trim().length<6)throw Error('Password must be at least 6 characters.');
+        if(user.password.trim().length<8)throw Error('Password must be at least 8 characters.');
         this.db.prepare("UPDATE users SET company_name=?, role=?, is_active=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .run(company,role,active,hashPassword(user.password.trim()),id);
       }else{
@@ -433,7 +438,7 @@ class Store {
       const duplicate=this.db.prepare('SELECT id FROM users WHERE LOWER(username)=LOWER(?)').get(u);
       if(duplicate)throw Error('Username already exists.');
       required(user.password,'Password');
-      if(user.password.trim().length<6)throw Error('Password must be at least 6 characters.');
+      if(user.password.trim().length<8)throw Error('Password must be at least 8 characters.');
       this.db.prepare("INSERT INTO users(username,company_name,role,password_hash,is_active,profile_photo) VALUES(?,?,?,?,?,?)")
         .run(u,company,role,hashPassword(user.password.trim()),active,validatedPhoto||'');
     }
@@ -442,11 +447,19 @@ class Store {
   deleteUser(id){
     const numId=Number(id);
     if(!Number.isSafeInteger(numId)||numId<=0)throw Error('Invalid user ID.');
-    const target=this.db.prepare('SELECT id,username,is_active FROM users WHERE id=?').get(numId);
+    const target=this.db.prepare('SELECT id,username,role,is_active FROM users WHERE id=?').get(numId);
     if(!target)throw Error('User account not found.');
+    if(target.role==='Admin'&&target.is_active===1){
+      const otherAdmins=this.db.prepare("SELECT COUNT(*) n FROM users WHERE role='Admin' AND is_active=1 AND id!=?").get(numId)?.n;
+      if(!otherAdmins)throw Error('Cannot delete the only active administrator.');
+    }
     const totalActive=this.db.prepare('SELECT COUNT(*) n FROM users WHERE is_active=1').get()?.n;
     if(target.is_active===1&&totalActive<=1)throw Error('Cannot delete the only active user account.');
-    this.db.prepare('DELETE FROM users WHERE id=?').run(numId);
+    this.transaction(()=>{
+      this.db.prepare('DELETE FROM users WHERE id=?').run(numId);
+      const legacy=this.db.prepare('SELECT id,username FROM company_login WHERE LOWER(username)=LOWER(?)').get(target.username);
+      if(legacy)this.db.prepare('UPDATE company_login SET is_active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(legacy.id);
+    });
     return this.getUsers();
   }
   login(username,password){

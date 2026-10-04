@@ -26,13 +26,13 @@ module.exports=async function(win,root){
     if(!picker.open)throw Error('Form picker did not open');
     picker.querySelector('[value="1601-C"]').checked=true;
     picker.querySelector('.picker-cancel').click();
-    await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,240));
     if(f.querySelector('[value="1601-C"]').checked)throw Error('Cancelled selection applied');
     document.querySelector('#select-client-forms').click();
     picker=document.querySelector('.client-forms-dialog');
     picker.querySelector('[value="1601-C"]').checked=true;
     picker.querySelector('.picker-done').click();
-    await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,240));
     const remove=document.querySelector('#client-form-pills [aria-label="Remove 1601-C"]');
     if(!remove)throw Error('Selected form pill missing');
     remove.click();
@@ -97,7 +97,7 @@ module.exports=async function(win,root){
     for(let attempt=0;attempt<30&&!document.querySelector('#confirm-save-filing');attempt++)await new Promise(r=>setTimeout(r,50));
     if(!document.querySelector('#confirm-save-filing'))throw Error('Confirmation did not reopen after editing');
     document.querySelector('#confirm-save-filing').click();
-    await new Promise(r=>setTimeout(r,240));
+    await new Promise(r=>setTimeout(r,500));
     if(!state.filings[c.id+':2026:1701-Q:Q1'])throw Error('Confirmed filing not saved '+JSON.stringify({toast:document.querySelector('#toast')?.textContent,confirmation:!!document.querySelector('#filing-confirmation'),keys:Object.keys(state.filings)}));
     if(!window.taxguardDB.listClientDocuments(c.id).some(doc=>doc.filing_key===c.id+':2026:1701-Q:Q1'&&doc.filename==='filing-proof.pdf'))throw Error('Filing document was not linked');
     if(!document.querySelector('#record-client-filing'))throw Error('Client details not restored');
@@ -109,7 +109,7 @@ module.exports=async function(win,root){
     picker=document.querySelector('.client-forms-dialog[open]');
     if(!picker||!picker.querySelector('[value="1701-Q"]').disabled)throw Error('Popup state '+JSON.stringify([...document.querySelectorAll('.client-forms-dialog')].map(d=>({open:d.open,disabled:d.querySelector('[value="1701-Q"]')?.disabled}))));
     picker.querySelector('.picker-done').click();
-    await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,240));
     f.elements.name.value='Cancelled';
     document.querySelector('#cancel').click();await new Promise(r=>setTimeout(r,240));
     if(state.clients[0].name==='Cancelled')throw Error('Cancelled edit saved');
@@ -118,7 +118,7 @@ module.exports=async function(win,root){
     if(!document.querySelector('#suggest-client-forms'))throw Error('Missing editor '+JSON.stringify([...document.querySelectorAll('dialog')].map(d=>({id:d.id,open:d.open,title:d.querySelector('h2')?.textContent}))));
     document.querySelector('#suggest-client-forms').scrollIntoView({block:'center'});
     await new Promise(r=>setTimeout(r,100));
-    if(!document.querySelector('#modal').open)throw Error('Client editor closed unexpectedly');
+    if(!document.querySelector('#modal').open)throw Error('Client editor closed unexpectedly '+JSON.stringify([...document.querySelectorAll('dialog')].map(d=>({id:d.id,open:d.open,closing:d.classList.contains('closing'),title:d.querySelector('h2')?.textContent,connected:d.isConnected}))));
   }.toString()+')()');
   const fs=require('node:fs'),path=require('node:path');
   const screenshot=path.join(require('node:os').tmpdir(),'taxguard-allocation-preview.png');
@@ -144,12 +144,15 @@ module.exports=async function(win,root){
     const parent=document.querySelector('#modal'),originalDetails=parent.innerHTML;
     if(!parent.open||!parent.querySelector('#record-client-filing')||!document.querySelector('#year-history-dialog')?.open)throw Error('History replaced parent dialog');
     document.querySelector('#back-history').click();
+    for(let attempt=0;attempt<20&&document.querySelector('#year-history-dialog');attempt++)await new Promise(r=>setTimeout(r,50));
     if(!parent.open||parent.innerHTML!==originalDetails||document.querySelector('#year-history-dialog'))throw Error('Back did not preserve client details');
     document.querySelector('#client-year-history').click();
     document.querySelector('#year-history-dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
+    for(let attempt=0;attempt<20&&document.querySelector('#year-history-dialog');attempt++)await new Promise(r=>setTimeout(r,50));
     if(!parent.open||document.querySelector('#year-history-dialog')||year!==2027)throw Error('Escape did not preserve client details');
     document.querySelector('#client-year-history').click();
     document.querySelector('[data-history-year="2026"]').click();
+    for(let attempt=0;attempt<20&&document.querySelector('#year-history-dialog');attempt++)await new Promise(r=>setTimeout(r,50));
     if(document.querySelector('#year-history-dialog')||!parent.open)throw Error('Year selection did not restore parent');
     if(year!==2026||!obligations().some(o=>o.filing))throw Error('History lost original filing');
     document.querySelector('#close-client').click();await new Promise(r=>setTimeout(r,240));
@@ -160,7 +163,8 @@ module.exports=async function(win,root){
       document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:-1,clientY:-1}));
       document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,clientX:-1,clientY:-1}));
     };
-    const tick=()=>new Promise(r=>setTimeout(r,80));
+    // Discarding dirty data fades the warning first, then the underlying dialog.
+    const tick=()=>new Promise(r=>setTimeout(r,420));
     go('clients');clientModal(state.clients[0].id);
     outside();await tick();
     if(document.querySelector('#modal').open)throw Error('Clean popup stayed open');
@@ -180,22 +184,25 @@ module.exports=async function(win,root){
     const option=picker.querySelector('input:not(:disabled)');option.checked=!option.checked;
     outside();
     if(!picker.open||!document.querySelector('#discard-dialog'))throw Error('Changed picker did not warn');
-    document.querySelector('#discard-changes').click();await tick();
-    if(picker.isConnected||!parent.open)throw Error('Discard did not close only top popup');
+    document.querySelector('#discard-changes').click();
+    for(let attempt=0;attempt<30&&(picker.isConnected||document.querySelector('#discard-dialog'));attempt++)await new Promise(r=>setTimeout(r,50));
+    if(picker.isConnected||!parent.open)throw Error('Discard did not close only top popup '+JSON.stringify({pickerConnected:picker.isConnected,parentOpen:parent.open,dialogs:[...document.querySelectorAll('dialog')].map(d=>({id:d.id,open:d.open,closing:d.classList.contains('closing'),title:d.querySelector('h2')?.textContent}))}));
     parent.querySelector('[name="name"]').value='Discard me';
-    outside();document.querySelector('#discard-changes').click();await tick();
+    outside();document.querySelector('#discard-changes').click();
+    for(let attempt=0;attempt<30&&(parent.open||document.querySelector('#discard-dialog'));attempt++)await new Promise(r=>setTimeout(r,50));
     if(parent.open||state.clients[0].name==='Discard me')throw Error('Discard saved changes');
   }.toString()+')()');
   console.log('DIALOG DISMISS PASS');
   await win.webContents.executeJavaScript('('+async function(){
     for(const dialog of [...document.querySelectorAll('dialog[open]')].reverse())dialog.close();
-    await new Promise(r=>setTimeout(r,100));
+    await new Promise(r=>setTimeout(r,240));
     go('clients');clientModal(state.clients[0].id);
     const client=document.querySelector('#modal');
     client.querySelector('#edit-client-detail').click();
     const editor=document.querySelector('#modal');
     if(editor===client||!client.open||editor.workspaceParent!==client)throw Error('Edit client did not stack');
-    editor.querySelector('#cancel').click();await new Promise(r=>setTimeout(r,240));
+    editor.querySelector('#cancel').click();
+    for(let attempt=0;attempt<30&&editor.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     if(!client.open||document.querySelector('#modal')!==client)throw Error('Editor cancel lost client details');
     client.close();
     go('deadlines');deadlineModal('1701-Q');
@@ -203,7 +210,9 @@ module.exports=async function(win,root){
     if(!schedule.open||document.querySelector('#modal').workspaceParent!==schedule)throw Error('Schedule editor did not stack');
     const scheduleEditor=document.querySelector('#schedule-form');
     if(scheduleEditor.querySelector('input[name="period"]:not([type="hidden"])')||!scheduleEditor.querySelector('.schedule-period')||!scheduleEditor.querySelector('input[type="date"]'))throw Error('Schedule period is typeable or due date is missing');
-    document.querySelector('#cancel-edit').click();await new Promise(r=>setTimeout(r,100));
+    const scheduleDialog=document.querySelector('#modal');
+    document.querySelector('#cancel-edit').click();
+    for(let attempt=0;attempt<30&&scheduleDialog.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     if(!schedule.open||document.querySelector('#modal')!==schedule)throw Error('Schedule cancel lost details');
     schedule.close();
     deadlineEditModal('1701-Q');
@@ -263,9 +272,10 @@ module.exports=async function(win,root){
       if([...setup.querySelectorAll('[name="report-client"]')].some(input=>!input.checked))throw Error(`${type} Select all failed`);
       setup.querySelector('#report-year-from').value='2025';setup.querySelector('#report-year-to').value='2026';
       setup.querySelectorAll('[name="report-client"]').forEach(input=>input.checked=Number(input.value)===firstClient.id);
-      setup.requestSubmit();await new Promise(r=>setTimeout(r,260));
+      setup.requestSubmit();
+      for(let attempt=0;attempt<30&&!document.querySelector('.report-modal[open]');attempt++)await new Promise(r=>setTimeout(r,50));
       const preview=document.querySelector('.report-modal');
-      if(!preview?.open||!preview.querySelector('.sheet-meta')?.textContent.includes('Clients included: 1')||!preview.querySelector('.sheet-meta')?.textContent.includes('2025–2026'))throw Error(`${type} preview ignored the report scope`);
+      if(!preview?.open||!preview.querySelector('.sheet-meta')?.textContent.includes('Clients included: 1')||!preview.querySelector('.sheet-meta')?.textContent.includes('2025–2026'))throw Error(`${type} preview ignored the report scope `+JSON.stringify({open:preview?.open,meta:preview?.querySelector('.sheet-meta')?.textContent,dialogs:[...document.querySelectorAll('dialog')].map(d=>({id:d.id,open:d.open,title:d.querySelector('h2')?.textContent,classes:d.className}))}));
       preview.querySelector('#preview-close').click();await new Promise(r=>setTimeout(r,240));
     }
     const reportScope={from:2025,to:2026,clientIds:[firstClient.id]},rosterRows=getClientsReportData(reportScope).rows;
@@ -274,9 +284,12 @@ module.exports=async function(win,root){
     const account=document.querySelector('#modal');
     confirmCreateUser({username:'stack-test',company_name:'Test',role:'Staff',is_active:1,password:'test1234'});
     if(!account.open||document.querySelector('#modal').workspaceParent!==account)throw Error('Account confirmation did not stack');
-    document.querySelector('#btn-back-create-user').click();await new Promise(r=>setTimeout(r,100));
+    const confirmation=document.querySelector('#modal');
+    document.querySelector('#btn-back-create-user').click();
+    for(let attempt=0;attempt<30&&confirmation.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     if(document.querySelector('#modal')!==account||!account.open)throw Error('Account back lost draft');
     account.close();
+    for(let attempt=0;attempt<30&&account.open;attempt++)await new Promise(r=>setTimeout(r,50));
   }.toString()+')()');
   console.log('STACKED WORKSPACE DIALOGS PASS');
   const iconBytes=require('node:fs').readFileSync(require('node:path').join(root,'desktop/icon.png')).toString('base64');
@@ -341,7 +354,7 @@ module.exports=async function(win,root){
     if(!dialog?.open)throw Error('Pullout confirmation missing');
     dialog.querySelector('#pullout-date').value='2026-06-30';
     dialog.querySelector('#pullout-form').requestSubmit();
-    await new Promise(r=>setTimeout(r,220));
+    for(let attempt=0;attempt<30&&dialog.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     if(state.clients.find(c=>c.id===id).status!=='Pulled out')throw Error('Pullout not saved');
     if(Object.keys(state.filings).filter(key=>key.startsWith(id+':')).length!==history)throw Error('Pullout lost filing history');
     if(obligations().some(o=>o.c.id===id&&o.end>'2026-06-30'&&!o.filing))throw Error('Pullout kept later unfiled obligations');
@@ -355,7 +368,7 @@ module.exports=async function(win,root){
     if(!restartDialog?.open)throw Error('Pull in confirmation missing');
     restartDialog.querySelector('#pullin-date').value='2026-08-01';
     restartDialog.querySelector('#pullin-form').requestSubmit();
-    await new Promise(r=>setTimeout(r,220));
+    for(let attempt=0;attempt<30&&restartDialog.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     const restored=state.clients.find(c=>c.id===id);
     if(restored.status!=='Active'||restored.serviceHistory.at(-1).restart!=='2026-08-01')throw Error('Pull in did not preserve the service gap');
     if(obligations().some(o=>o.c.id===id&&o.end>'2026-06-30'&&o.end<'2026-08-01'&&!o.filing))throw Error('Pull in recreated obligations in the service gap');
@@ -364,8 +377,9 @@ module.exports=async function(win,root){
     if(!document.querySelector('.client-row[data-client="'+id+'"]'))throw Error('Restored client missing from directory');
     document.querySelector('.client-row[data-client="'+id+'"]').click();
     document.querySelector('#pullout-client').click();
-    document.querySelector('.pullout-dialog #pullout-form').requestSubmit();
-    await new Promise(r=>setTimeout(r,220));
+    const sameDayPullout=document.querySelector('.pullout-dialog');
+    sameDayPullout.querySelector('#pullout-form').requestSubmit();
+    for(let attempt=0;attempt<30&&sameDayPullout.isConnected;attempt++)await new Promise(r=>setTimeout(r,50));
     go('pullout');
     if(document.querySelector('#crumb')?.textContent!=='PULLOUT'||!document.querySelector('#breadcrumb-clients')||!document.querySelector('.breadcrumb')?.textContent.includes('Client directory'))throw Error('PULLOUT breadcrumb is missing');
     document.querySelector('.client-row[data-client="'+id+'"]').click();

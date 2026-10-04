@@ -1,6 +1,31 @@
 (()=>{
-  const records=new WeakMap(),stack=[];
+  const records=new WeakMap(),stack=[],closeCallbacks=new WeakMap();
   let bypass=false,pressed=null;
+  const nativeClose=HTMLDialogElement.prototype.close;
+  const closeWithFade=(dialog,returnValue,afterClose)=>{
+    if(typeof afterClose==='function'){
+      const callbacks=closeCallbacks.get(dialog)||[];
+      callbacks.push(afterClose);closeCallbacks.set(dialog,callbacks);
+    }
+    if(!dialog.open){
+      const callbacks=closeCallbacks.get(dialog)||[];closeCallbacks.delete(dialog);
+      callbacks.forEach(callback=>callback());return;
+    }
+    if(dialog.classList.contains('closing'))return;
+    dialog.classList.add('closing');
+    clearTimeout(dialog.workspaceCloseTimer);
+    dialog.workspaceCloseTimer=setTimeout(()=>{
+      const runCallbacks=()=>{
+        const callbacks=closeCallbacks.get(dialog)||[];closeCallbacks.delete(dialog);
+        queueMicrotask(()=>callbacks.forEach(callback=>callback()));
+      };
+      dialog.addEventListener('close',runCallbacks,{once:true});
+      nativeClose.call(dialog,returnValue);
+      dialog.classList.remove('closing');
+    },180);
+  };
+  window.closeWorkspaceDialog=(dialog,afterClose)=>closeWithFade(dialog,undefined,afterClose);
+  HTMLDialogElement.prototype.close=function(returnValue){closeWithFade(this,returnValue);};
   const values=dialog=>JSON.stringify([...dialog.querySelectorAll('input,select,textarea,[contenteditable="true"]')].map(el=>[
     el.name||el.id||el.tagName,el.type,el.value??el.innerHTML,el.checked,
     el.files?[...el.files].map(f=>[f.name,f.size,f.lastModified]):null
@@ -29,14 +54,11 @@
     dialog.id='modal';dialog.className='workspace-child-dialog';
     dialog.workspaceParent=parent;
     document.body.append(dialog);
-    const close=dialog.close.bind(dialog);
-    dialog.close=()=>{
-      if(!dialog.isConnected)return;
-      close();
+    dialog.addEventListener('close',()=>{
       dialog.remove();
       parent.id='modal';
       if(parent.open&&focus?.isConnected)focus.focus();
-    };
+    },{once:true});
     parent.addEventListener('close',()=>{if(!parent.open&&dialog.isConnected)dialog.close();},{once:true});
     return dialog;
   };
@@ -63,10 +85,10 @@
     warning.id='discard-dialog';warning.setAttribute('aria-labelledby','discard-title');
     warning.innerHTML='<h2 id="discard-title">Discard unsaved changes?</h2><p>You have unsaved changes. Closing this popup will discard them.</p><div class="modal-actions"><button type="button" class="btn primary" id="keep-editing">Keep editing</button><button type="button" class="btn" id="discard-changes">Discard changes</button></div>';
     const focus=document.activeElement;
-    const cleanup=()=>{warning.close();warning.remove();if(dialog.open&&focus?.isConnected)focus.focus();};
+    const cleanup=afterClose=>window.closeWorkspaceDialog(warning,()=>{warning.remove();if(dialog.open&&focus?.isConnected)focus.focus();afterClose?.();});
     warning.addEventListener('close',()=>warning.remove(),{once:true});
-    warning.querySelector('#keep-editing').onclick=cleanup;
-    warning.querySelector('#discard-changes').onclick=()=>{cleanup();dismiss(dialog);};
+    warning.querySelector('#keep-editing').onclick=()=>cleanup();
+    warning.querySelector('#discard-changes').onclick=()=>cleanup(()=>dismiss(dialog));
     document.body.append(warning);warning.showModal();
     warning.querySelector('#keep-editing').focus();
   };
