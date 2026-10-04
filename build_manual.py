@@ -46,7 +46,7 @@ def bullet(text): d.add_paragraph(text,style='List Bullet')
 d.add_paragraph('TaxGuard User Manual',style='Title')
 p=d.add_paragraph('Local compliance workspace operations')
 p.runs[0].font.size=Pt(15); p.runs[0].font.color.rgb=RGBColor(39,102,219)
-d.add_paragraph('Version 0.9.2 | October 2026')
+d.add_paragraph('Version 0.9.5 | October 2026')
 p=d.add_paragraph(); p.add_run('Purpose. ').bold=True
 p.add_run('This manual explains how a company team manages clients, filing obligations, supporting documents, reports, users, and local backups in TaxGuard.')
 d.add_paragraph('TaxGuard records filing activity after a return is submitted through the normal external filing channel. It does not prepare or transmit tax returns to BIR.')
@@ -124,6 +124,6 @@ for x in ['Keep Excel exports, backups, and filing documents private.',
           'Review the risk radar and overdue list routinely.',
           'Confirm official deadlines before operational use.',
           'Do not close the app during import, restore, or document save.']: bullet(x)
-d.add_paragraph('TaxGuard 0.9.2 | Integrated multi-year compliance monitoring').alignment=WD_ALIGN_PARAGRAPH.CENTER
+d.add_paragraph('TaxGuard 0.9.5 | Integrated multi-year compliance monitoring').alignment=WD_ALIGN_PARAGRAPH.CENTER
 d.save(OUT)
 print(OUT)

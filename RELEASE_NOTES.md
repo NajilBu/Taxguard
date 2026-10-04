@@ -1,6 +1,6 @@
-# TaxGuard 0.9.2
+# TaxGuard 0.9.5
 
-TaxGuard 0.9.2 prepares the local compliance workspace for release with stronger authentication, safer data handling, complete client lifecycle tools, and cleaner packaging.
+TaxGuard 0.9.5 is the client-feedback release before 1.0. It combines the release hardening from 0.9.2 with completed workflow testing, consistent popup behavior, stricter account safeguards, and database integrity repairs.
 
 ## Highlights
 
@@ -14,6 +14,11 @@ TaxGuard 0.9.2 prepares the local compliance workspace for release with stronger
 
 ## Release hardening
 
+- Every popup fades out consistently when closed by a button, outside click, Escape, confirmation action, or programmatic workflow.
+- Stacked filing, report, account, client, and warning dialogs now finish cleanup before restoring or opening the next layer.
+- Secondary user passwords require at least eight characters, and the workspace always retains an active administrator.
+- Login, calendar, and storage descriptions now match the implemented behavior.
+- The development SQLite database was rebuilt and verified without losing its client, filing, or user records.
 - Uploaded PDF and image files are checked against their declared file type.
 - Internal SQLite and filesystem details are removed from user-facing errors.
 - The release package excludes development databases, sample records, tests, logs, migration backups, and build utilities.
@@ -29,6 +34,9 @@ TaxGuard 0.9.2 prepares the local compliance workspace for release with stronger
 
 ## Verification
 
-- Automated unit and integration suite: 51 tests.
+- Automated unit and integration suite: 54 tests.
+- Full desktop workflow smoke test passed, including filing confirmation, documents, reports, year history, pullout and pull-in, role permissions, logout reset, and popup dismissal.
+- Localhost browser authentication and protected-data smoke test passed.
+- SQLite integrity check passed after rebuilding and checkpointing the development database.
 - Production dependency audit: no known vulnerabilities in the locally available audit data.
 - Release package regression checks prevent live databases and development artifacts from being included.
