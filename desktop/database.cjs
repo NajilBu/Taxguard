@@ -6,9 +6,9 @@ const {parseCsv}=require('./migration.cjs');
 
 const SCRYPT_N=16384,SCRYPT_R=8,SCRYPT_P=1,SCRYPT_BYTES=64;
 const SESSION_IDLE_MS=30*60*1000;
-const CURRENT_SCHEMA_VERSION=6;
-const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
-const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
+const CURRENT_SCHEMA_VERSION=7;
+const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','email:settings:get','email:settings:save','email:logs','email:test','email:run','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
+const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','email:settings:save','email:test','email:run','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
 function legacyPasswordHash(password){return crypto.createHash('sha256').update(String(password)).digest('hex')}
 function hashPassword(password) {
   const salt=crypto.randomBytes(16),derived=crypto.scryptSync(String(password),salt,SCRYPT_BYTES,{N:SCRYPT_N,r:SCRYPT_R,p:SCRYPT_P});
@@ -98,6 +98,7 @@ class Store {
   }
   ensureRuntimeTables(){
     this.db.exec("CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('electron','browser')),expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at); CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,username TEXT NOT NULL,role TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC); CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username); CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action); CREATE TABLE IF NOT EXISTS task_assignments(obligation_key TEXT PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,form_code TEXT NOT NULL,period TEXT NOT NULL,assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),internal_due_date TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id); CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);");
+    this.db.exec("CREATE TABLE IF NOT EXISTS email_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),smtp_host TEXT NOT NULL DEFAULT '',smtp_port INTEGER NOT NULL DEFAULT 587,security TEXT NOT NULL DEFAULT 'starttls' CHECK(security IN ('starttls','tls','none')),smtp_user TEXT NOT NULL DEFAULT '',password_cipher TEXT NOT NULL DEFAULT '',sender_name TEXT NOT NULL DEFAULT '',sender_email TEXT NOT NULL DEFAULT '',recipients TEXT NOT NULL DEFAULT '',thresholds_json TEXT NOT NULL DEFAULT '[7,3,0,-1]',subject_template TEXT NOT NULL DEFAULT 'TaxGuard reminder: {form_code} for {client_name} is due {due_date}',body_template TEXT NOT NULL DEFAULT 'Client: {client_name}\\nForm: {form_code}\\nPeriod: {period}\\nDue date: {due_date}\\nAssigned to: {assigned_employee}\\nPriority: {priority}\\n\\nPlease review this filing in TaxGuard.',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT OR IGNORE INTO email_settings(id) VALUES(1); CREATE TABLE IF NOT EXISTS email_reminder_log(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,threshold TEXT NOT NULL,recipient TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('sent','failed','skipped')),subject TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(obligation_key,threshold,recipient,status)); CREATE INDEX IF NOT EXISTS idx_email_reminder_log_time ON email_reminder_log(attempted_at DESC);");
   }
   createMigrationBackup(from,to){
     const stamp=new Date().toISOString().replace(/[:.]/g,'-'),target=`${this.filename}.pre-migration-v${from}-to-v${to}-${stamp}.db`;
@@ -121,6 +122,7 @@ class Store {
       else if(version===4)this.db.exec("CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('electron','browser')),expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);");
       else if(version===5)this.db.exec("CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,username TEXT NOT NULL,role TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC); CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username); CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);");
       else if(version===6)this.db.exec("CREATE TABLE IF NOT EXISTS task_assignments(obligation_key TEXT PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,form_code TEXT NOT NULL,period TEXT NOT NULL,assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),internal_due_date TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id); CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);");
+      else if(version===7)this.db.exec("CREATE TABLE IF NOT EXISTS email_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),smtp_host TEXT NOT NULL DEFAULT '',smtp_port INTEGER NOT NULL DEFAULT 587,security TEXT NOT NULL DEFAULT 'starttls' CHECK(security IN ('starttls','tls','none')),smtp_user TEXT NOT NULL DEFAULT '',password_cipher TEXT NOT NULL DEFAULT '',sender_name TEXT NOT NULL DEFAULT '',sender_email TEXT NOT NULL DEFAULT '',recipients TEXT NOT NULL DEFAULT '',thresholds_json TEXT NOT NULL DEFAULT '[7,3,0,-1]',subject_template TEXT NOT NULL DEFAULT 'TaxGuard reminder: {form_code} for {client_name} is due {due_date}',body_template TEXT NOT NULL DEFAULT 'Client: {client_name}\\nForm: {form_code}\\nPeriod: {period}\\nDue date: {due_date}\\nAssigned to: {assigned_employee}\\nPriority: {priority}\\n\\nPlease review this filing in TaxGuard.',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT OR IGNORE INTO email_settings(id) VALUES(1); CREATE TABLE IF NOT EXISTS email_reminder_log(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,threshold TEXT NOT NULL,recipient TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('sent','failed','skipped')),subject TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(obligation_key,threshold,recipient,status)); CREATE INDEX IF NOT EXISTS idx_email_reminder_log_time ON email_reminder_log(attempted_at DESC);");
       else throw Error('Missing database migration '+version+'.');
       this.db.exec(`PRAGMA user_version=${version}; COMMIT`);
     }catch(error){try{this.db.exec('ROLLBACK')}catch{}throw Error(`Database migration ${version} failed: ${error.message}`);}
@@ -172,6 +174,47 @@ class Store {
     const key=required(obligationKey,'Obligation');
     this.transaction(()=>{this.checkRevision(expected);this.db.prepare('DELETE FROM task_assignments WHERE obligation_key=?').run(key);this.bumpRevision();});
     return {assignments:this.getTaskAssignments(),revision:this.revision()};
+  }
+  getEmailSettings(){
+    const row=this.db.prepare('SELECT * FROM email_settings WHERE id=1').get();
+    return {enabled:!!row.enabled,smtpHost:row.smtp_host,smtpPort:row.smtp_port,security:row.security,smtpUser:row.smtp_user,passwordConfigured:!!row.password_cipher,senderName:row.sender_name,senderEmail:row.sender_email,recipients:row.recipients,thresholds:JSON.parse(row.thresholds_json||'[7,3,0,-1]'),subjectTemplate:row.subject_template,bodyTemplate:row.body_template,updatedAt:row.updated_at};
+  }
+  getEmailPasswordCipher(){return this.db.prepare('SELECT password_cipher FROM email_settings WHERE id=1').get()?.password_cipher||'';}
+  saveEmailSettings(settings,passwordCipher){
+    if(!settings||typeof settings!=='object')throw Error('Invalid email settings.');
+    const smtpHost=String(settings.smtpHost||'').trim(),smtpPort=Number(settings.smtpPort),security=String(settings.security||'starttls'),smtpUser=String(settings.smtpUser||'').trim(),senderName=String(settings.senderName||'').trim(),senderEmail=String(settings.senderEmail||'').trim().toLowerCase();
+    if(smtpHost.length>255||smtpUser.length>255||senderName.length>120)throw Error('Email settings are too long.');
+    if(!Number.isInteger(smtpPort)||smtpPort<1||smtpPort>65535)throw Error('SMTP port must be between 1 and 65535.');
+    if(!['starttls','tls','none'].includes(security))throw Error('Invalid SMTP security option.');
+    const email=value=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    if(senderEmail&&!email(senderEmail))throw Error('Enter a valid sender email address.');
+    const recipients=String(settings.recipients||'').split(/[;,\n]/).map(value=>value.trim().toLowerCase()).filter(Boolean);
+    if(recipients.length>50||recipients.some(value=>!email(value)))throw Error('Enter valid recipient email addresses separated by commas.');
+    const thresholds=[...new Set((Array.isArray(settings.thresholds)?settings.thresholds:[]).map(Number))].filter(value=>[7,3,0,-1].includes(value));
+    if(!thresholds.length)throw Error('Select at least one reminder timing.');
+    const subjectTemplate=required(settings.subjectTemplate,'Email subject'),bodyTemplate=required(settings.bodyTemplate,'Email message');
+    if(subjectTemplate.length>500||bodyTemplate.length>4000)throw Error('Email template is too long.');
+    const cipher=passwordCipher===undefined?this.getEmailPasswordCipher():String(passwordCipher||'');
+    this.db.prepare("UPDATE email_settings SET enabled=?,smtp_host=?,smtp_port=?,security=?,smtp_user=?,password_cipher=?,sender_name=?,sender_email=?,recipients=?,thresholds_json=?,subject_template=?,body_template=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").run(settings.enabled?1:0,smtpHost,smtpPort,security,smtpUser,cipher,senderName,senderEmail,[...new Set(recipients)].join(', '),JSON.stringify(thresholds),subjectTemplate,bodyTemplate);
+    return this.getEmailSettings();
+  }
+  getEmailReminderLogs(limit=100){
+    const safe=Math.min(500,Math.max(1,Number(limit)||100));
+    return this.db.prepare('SELECT id,obligation_key AS obligationKey,threshold,recipient,status,subject,error,attempted_at AS attemptedAt FROM email_reminder_log ORDER BY id DESC LIMIT ?').all(safe);
+  }
+  getReminderCandidates(){
+    const rules=this.getCalendarRules(),holidays=new Set(rules.filter(rule=>rule.rule_type==='holiday').map(rule=>rule.rule_date));
+    return this.db.prepare("SELECT ta.obligation_key AS obligationKey,c.name AS clientName,ta.form_code AS formCode,ta.tax_year AS taxYear,ta.period,ta.internal_due_date AS internalDueDate,d.due_date AS statutoryDue,u.username AS assignedEmployee,ta.priority FROM task_assignments ta JOIN clients c ON c.id=ta.client_id JOIN users u ON u.id=ta.assigned_user_id JOIN forms f ON f.code=ta.form_code JOIN deadlines d ON d.form_id=f.id AND d.tax_year=ta.tax_year AND d.period=ta.period LEFT JOIN filings fi ON fi.client_id=ta.client_id AND fi.deadline_id=d.id WHERE fi.id IS NULL AND c.status NOT IN ('Closed','Pulled out') ORDER BY d.due_date").all().map(item=>{
+      if(item.internalDueDate)return {...item,dueDate:item.internalDueDate};
+      const extension=rules.filter(rule=>rule.rule_type==='extension'&&rule.form_code===item.formCode&&rule.tax_year===item.taxYear&&rule.period===item.period).at(-1);let dueDate=extension?.adjusted_due||item.statutoryDue;
+      for(let attempt=0;attempt<14;attempt++){const value=new Date(dueDate+'T00:00:00Z'),day=value.getUTCDay();if(day!==0&&day!==6&&!holidays.has(dueDate))break;value.setUTCDate(value.getUTCDate()+1);dueDate=value.toISOString().slice(0,10);}
+      return {...item,dueDate};
+    });
+  }
+  emailReminderWasSent(obligationKey,threshold,recipient){return !!this.db.prepare("SELECT 1 FROM email_reminder_log WHERE obligation_key=? AND threshold=? AND recipient=? AND status='sent'").get(obligationKey,String(threshold),recipient);}
+  recordEmailReminder(result){
+    if(!result||!['sent','failed','skipped'].includes(result.status))throw Error('Invalid reminder result.');
+    this.db.prepare("INSERT INTO email_reminder_log(obligation_key,threshold,recipient,status,subject,error) VALUES(?,?,?,?,?,?) ON CONFLICT(obligation_key,threshold,recipient,status) DO UPDATE SET subject=excluded.subject,error=excluded.error,attempted_at=CURRENT_TIMESTAMP").run(String(result.obligationKey||''),String(result.threshold||''),String(result.recipient||''),result.status,String(result.subject||'').slice(0,500),String(result.error||'').slice(0,1000));
   }
   revision(){return Number(this.db.prepare("SELECT value FROM workspace_meta WHERE key='revision'").get().value)}
   checkRevision(expected){if(expected!==undefined&&expected!==this.revision())throw Error('Records changed in another window. The latest records have been loaded; reopen and try your edit again.');}
@@ -340,6 +383,7 @@ class Store {
     else if(action.startsWith('users:')){entityType='user';entityId=String(data?.id||data?.username||'');summary={username:data?.username,role:data?.role,is_active:data?.is_active};}
     else if(action.startsWith('documents:')){entityType='document';entityId=String(data?.id||data?.clientId||'');summary={clientId:data?.clientId,filename:data?.filename,filingKey:data?.filingKey||''};}
     else if(action.startsWith('tasks:')){entityType='task';entityId=String(data?.obligationKey||'');summary={assignedUserId:data?.assignedUserId,priority:data?.priority,internalDueDate:data?.internalDueDate};}
+    else if(action.startsWith('email:')){entityType='email';summary={enabled:data?.enabled,recipientsChanged:data?.recipients!==undefined,templateChanged:data?.subjectTemplate!==undefined||data?.bodyTemplate!==undefined};}
     else if(action.startsWith('company:')){entityType='company';summary={name:data?.name,descriptionChanged:data?.description!==undefined,logoChanged:data?.logo!==undefined};}
     else if(action.startsWith('calendar:')){entityType='calendar';entityId=String(data?.id||'');summary={type:data?.rule_type,date:data?.rule_date,form:data?.form_code,period:data?.period};}
     else if(action.startsWith('clients:fields')){entityType='client-field';summary={fields:data?.fields,oldName:data?.oldName,newName:data?.newName};}

@@ -138,3 +138,34 @@ CREATE TABLE IF NOT EXISTS task_assignments (
 );
 CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);
+
+CREATE TABLE IF NOT EXISTS email_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  smtp_host TEXT NOT NULL DEFAULT '',
+  smtp_port INTEGER NOT NULL DEFAULT 587,
+  security TEXT NOT NULL DEFAULT 'starttls' CHECK(security IN ('starttls','tls','none')),
+  smtp_user TEXT NOT NULL DEFAULT '',
+  password_cipher TEXT NOT NULL DEFAULT '',
+  sender_name TEXT NOT NULL DEFAULT '',
+  sender_email TEXT NOT NULL DEFAULT '',
+  recipients TEXT NOT NULL DEFAULT '',
+  thresholds_json TEXT NOT NULL DEFAULT '[7,3,0,-1]',
+  subject_template TEXT NOT NULL DEFAULT 'TaxGuard reminder: {form_code} for {client_name} is due {due_date}',
+  body_template TEXT NOT NULL DEFAULT 'Client: {client_name}\nForm: {form_code}\nPeriod: {period}\nDue date: {due_date}\nAssigned to: {assigned_employee}\nPriority: {priority}\n\nPlease review this filing in TaxGuard.',
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT OR IGNORE INTO email_settings(id) VALUES(1);
+
+CREATE TABLE IF NOT EXISTS email_reminder_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  obligation_key TEXT NOT NULL,
+  threshold TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('sent','failed','skipped')),
+  subject TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(obligation_key,threshold,recipient,status)
+);
+CREATE INDEX IF NOT EXISTS idx_email_reminder_log_time ON email_reminder_log(attempted_at DESC);

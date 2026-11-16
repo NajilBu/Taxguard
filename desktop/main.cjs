@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,Menu,shell}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,Menu,shell,safeStorage}=require('electron');
 const fs=require('node:fs');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
@@ -6,6 +6,7 @@ const {Store,safeErrorMessage}=require('./database.cjs');
 const {parseXlsxBuffer}=require('./migration.cjs');
 const dataTransfer=require('./data-transfer.cjs');
 const excelTransfer=require('./excel-transfer.cjs');
+const nodemailer=require('nodemailer');
 const root=path.join(__dirname,'..');
 const smoke=process.argv.includes('--smoke-test');
 const entry=pathToFileURL(path.join(root,'index.html')).href;
@@ -21,6 +22,35 @@ else app.whenReady().then(async()=>{
     : (process.env.TAXGUARD_DB_PATH || (app.isPackaged ? path.join(app.getPath('userData'),'taxguard.db') : path.join(root,'database/taxguard.db')));
   db=new Store(filename,root);
   db.revokeSessions('electron');
+  const decryptEmailPassword=()=>{
+    const cipher=db.getEmailPasswordCipher();
+    if(!cipher)return '';
+    if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable on this computer.');
+    try{return safeStorage.decryptString(Buffer.from(cipher,'base64'));}catch{throw Error('The saved email password cannot be decrypted for this Windows account. Re-enter it in Settings.');}
+  };
+  const createEmailTransport=()=>{
+    const settings=db.getEmailSettings(),password=decryptEmailPassword();
+    if(!settings.smtpHost||!settings.senderEmail||!settings.smtpUser||!password)throw Error('Complete the SMTP server, sender, username, and app password settings first.');
+    return {settings,transport:nodemailer.createTransport({host:settings.smtpHost,port:settings.smtpPort,secure:settings.security==='tls',requireTLS:settings.security==='starttls',auth:{user:settings.smtpUser,pass:password},tls:{rejectUnauthorized:true}})};
+  };
+  const fillTemplate=(template,item,days)=>String(template).replace(/\{(client_name|form_code|period|due_date|internal_deadline|assigned_employee|priority|days_remaining)\}/g,(_match,key)=>({client_name:item.clientName,form_code:item.formCode,period:item.period,due_date:item.dueDate,internal_deadline:item.dueDate,assigned_employee:item.assignedEmployee,priority:item.priority,days_remaining:days<0?`${Math.abs(days)} day(s) overdue`:String(days)}[key]||''));
+  const processEmailReminders=async({force=false}={})=>{
+    const settings=db.getEmailSettings();if(!settings.enabled&&!force)return {sent:0,failed:0,skipped:0,message:'Automatic reminders are disabled.'};
+    const recipients=settings.recipients.split(',').map(value=>value.trim()).filter(Boolean);if(!recipients.length)throw Error('Add at least one reminder recipient.');
+    const {transport}=createEmailTransport(),today=new Date(),todayUtc=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());let sent=0,failed=0,skipped=0;
+    for(const item of db.getReminderCandidates()){
+      const [y,m,d]=item.dueDate.split('-').map(Number),days=Math.round((Date.UTC(y,m-1,d)-todayUtc)/86400000);
+      const threshold=days<0?(settings.thresholds.includes(-1)?-1:undefined):settings.thresholds.filter(value=>value>=0&&days<=value).sort((a,b)=>a-b)[0];
+      if(threshold===undefined)continue;
+      const subject=fillTemplate(settings.subjectTemplate,item,days),text=fillTemplate(settings.bodyTemplate,item,days);
+      for(const recipient of recipients){
+        if(db.emailReminderWasSent(item.obligationKey,threshold,recipient)){skipped++;continue;}
+        try{await transport.sendMail({from:{name:settings.senderName||settings.senderEmail,address:settings.senderEmail},to:recipient,subject,text});db.recordEmailReminder({obligationKey:item.obligationKey,threshold,recipient,status:'sent',subject});sent++;}
+        catch(error){db.recordEmailReminder({obligationKey:item.obligationKey,threshold,recipient,status:'failed',subject,error:error.message});failed++;}
+      }
+    }
+    return {sent,failed,skipped,message:`${sent} sent, ${failed} failed, ${skipped} already sent.`};
+  };
   if(!smoke){
     try{
       const backupDir=path.join(app.getPath('userData'),'backups');
@@ -49,6 +79,8 @@ else app.whenReady().then(async()=>{
       else if(action==='users:delete')value=db.deleteUser(data?.id);
       else if(action==='tasks:save')value=db.saveTaskAssignment(data,revision,session.username);
       else if(action==='tasks:delete')value=db.deleteTaskAssignment(data?.obligationKey,revision);
+      else if(action==='email:settings:get')value=db.getEmailSettings();
+      else if(action==='email:logs')value=db.getEmailReminderLogs(data?.limit);
       else if(action==='company:get')value=db.getCompanyName();
       else if(action==='company:save')value=db.saveCompanyName(data?.name);
       else if(action==='company:profile:get')value=db.getCompanyProfile();
@@ -86,6 +118,19 @@ else app.whenReady().then(async()=>{
     if(fs.statSync(filename).size>10*1024*1024)throw Error('Import file exceeds 10 MB.');
     db.db.exec('BEGIN IMMEDIATE');try{const value=db.importWorkspace(JSON.parse(fs.readFileSync(filename,'utf8')));db.recordAudit(session,'records:import',{});db.db.exec('COMMIT');return value;}catch(error){try{db.db.exec('ROLLBACK')}catch{}throw error;}
   });
+  ipcMain.handle('email:settings:save',async(e,data,sessionToken)=>{
+    const session=authorize(e,sessionToken,'email:settings:save');let cipher;
+    if(data?.clearPassword)cipher='';
+    else if(data?.password){if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable.');cipher=safeStorage.encryptString(String(data.password)).toString('base64');}
+    const settings=db.saveEmailSettings(data?.settings,cipher);db.recordAudit(session,'email:settings:save',data?.settings||{});return settings;
+  });
+  ipcMain.handle('email:test',async(e,recipient,sessionToken)=>{
+    const session=authorize(e,sessionToken,'email:test'),{settings,transport}=createEmailTransport();
+    const target=String(recipient||settings.recipients.split(',')[0]||'').trim();if(!target)throw Error('Enter a test recipient.');
+    await transport.sendMail({from:{name:settings.senderName||settings.senderEmail,address:settings.senderEmail},to:target,subject:'TaxGuard email configuration test',text:'This test confirms that TaxGuard can send deadline reminder emails from this workstation.'});
+    db.recordAudit(session,'email:test',{recipient:target});return {sent:true,recipient:target};
+  });
+  ipcMain.handle('email:run',async(e,sessionToken)=>{const session=authorize(e,sessionToken,'email:run'),result=await processEmailReminders({force:true});db.recordAudit(session,'email:run',result);return result;});
   ipcMain.handle('data:export-xlsx',async(e,sections,options,sessionToken)=>{
     authorize(e,sessionToken,'data:export-xlsx');
     return excelTransfer.exportWorkbook(db,sections,options);
@@ -189,6 +234,7 @@ else app.whenReady().then(async()=>{
     try{win.webContents.executeJavaScript('sessionStorage.removeItem("taxguard_auth");localStorage.removeItem("taxguard_auth");');}catch(e){}
   });
   await win.loadFile(path.join(root,'index.html'));
+  if(!smoke){setTimeout(()=>processEmailReminders().catch(error=>console.error('Automatic email reminder check failed:',safeErrorMessage(error))),30000);setInterval(()=>processEmailReminders().catch(error=>console.error('Automatic email reminder check failed:',safeErrorMessage(error))),15*60*1000);}
   if(smoke&&process.argv.includes('--allocation-test')){
     await require('./allocation-smoke.cjs')(win,root);
     app.quit();return;
@@ -207,6 +253,10 @@ else app.whenReady().then(async()=>{
       if(!document.body.classList.contains('logged-in'))throw Error('Desktop login failed');
       if(getComputedStyle(document.querySelector('#login-landing')).display!=='none')throw Error('Landing still visible after login');
       go('settings');
+      const emailSettings=document.querySelector('#email-settings-form');
+      if(!emailSettings)throw Error('Admin email settings are missing');
+      emailSettings.elements.smtpHost.value='smtp.example.com';emailSettings.elements.smtpPort.value='587';emailSettings.elements.security.value='starttls';emailSettings.elements.smtpUser.value='sender@example.com';emailSettings.elements.password.value='app-password';emailSettings.elements.senderName.value='TaxGuard';emailSettings.elements.senderEmail.value='sender@example.com';emailSettings.elements.recipients.value='recipient@example.com';emailSettings.requestSubmit();await new Promise(r=>setTimeout(r,250));
+      const savedEmailSettings=window.taxguardDB.getEmailSettings();if(savedEmailSettings.smtpHost!=='smtp.example.com'||!savedEmailSettings.passwordConfigured)throw Error('Protected email settings did not persist');
       const companyInput=document.querySelector('#company-name-input');
       companyInput.value='Smoke Test Firm';companyInput.dispatchEvent(new Event('input',{bubbles:true}));
       const descriptionInput=document.querySelector('#company-description-input');descriptionInput.value='Smoke test description';descriptionInput.dispatchEvent(new Event('input',{bubbles:true}));

@@ -279,6 +279,8 @@ test('Task assignment UI exposes workload, My Tasks, assignment filters, and fil
   for(const text of ['Employee task workload','My tasks','Unassigned','Assigned to','Assign task','Reassign task','Internal deadline','openTaskAssignmentDialog'])assert.equal(app.includes(text),true,text);
   assert.equal(style.includes('.filing-task-section'),true);
   assert.equal(style.includes('.priority-urgent'),true);
+  assert.match(app,/const finish=result=>\{[^}]*closeModal\(dialog\)/);
+  assert.equal(app.includes("save();dismissWorkspaceDialog(dialog)"),false);
 });
 test('Startup repairs missing versioned runtime tables even when user_version is current',()=>{
   const {file}=fixture();let store=new Store(file,root);
@@ -289,6 +291,27 @@ test('Startup repairs missing versioned runtime tables even when user_version is
   assert.doesNotThrow(()=>store.getAuditLogs({}));
   assert.deepEqual(store.getTaskAssignments(),[]);
   store.close();
+});
+test('Email reminder settings, candidates, templates, and duplicate-safe logs persist',()=>{
+  const {file}=fixture();let store=new Store(file,root);
+  store.setupAdministrator({company_name:'Reminder Firm',username:'owner',password:'secure123'});
+  store.saveUser({username:'associate',company_name:'Reminder Firm',role:'Tax Associate',password:'secure123'});
+  store.saveState({clients:[client],filings:{}});
+  const associate=store.getTaskUsers().find(user=>user.username==='associate'),key='1:2026:2550-Q:Q1';
+  store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'Urgent',internalDueDate:'2026-04-20',notes:'Reminder test'},store.revision(),'owner');
+  const saved=store.saveEmailSettings({enabled:true,smtpHost:'smtp.example.com',smtpPort:587,security:'starttls',smtpUser:'sender@example.com',senderName:'TaxGuard',senderEmail:'sender@example.com',recipients:'one@example.com, two@example.com',thresholds:[7,3,0,-1],subjectTemplate:'{form_code}: {client_name}',bodyTemplate:'Due {due_date} · {assigned_employee}'},'protected-cipher');
+  assert.equal(saved.passwordConfigured,true);assert.equal(saved.recipients,'one@example.com, two@example.com');assert.equal(Object.hasOwn(saved,'passwordCipher'),false);
+  assert.equal(store.getReminderCandidates()[0].obligationKey,key);assert.equal(store.getReminderCandidates()[0].dueDate,'2026-04-20');
+  assert.equal(store.emailReminderWasSent(key,3,'one@example.com'),false);
+  store.recordEmailReminder({obligationKey:key,threshold:3,recipient:'one@example.com',status:'sent',subject:'Reminder'});
+  assert.equal(store.emailReminderWasSent(key,3,'one@example.com'),true);assert.equal(store.getEmailReminderLogs()[0].status,'sent');
+  assert.throws(()=>store.saveEmailSettings({...saved,recipients:'not-an-email'},undefined),/valid recipient/);
+  store.close();store=new Store(file,root);assert.equal(store.getEmailSettings().subjectTemplate,'{form_code}: {client_name}');assert.equal(store.getEmailPasswordCipher(),'protected-cipher');store.close();
+});
+test('Admin settings include protected SMTP configuration, editable reminder templates, previews, and delivery history',()=>{
+  const ui=fs.readFileSync(path.join(root,'database-ui.js'),'utf8'),main=fs.readFileSync(path.join(root,'desktop/main.cjs'),'utf8'),preload=fs.readFileSync(path.join(root,'desktop/preload.cjs'),'utf8');
+  for(const text of ['Email &amp; deadline reminders','SMTP server','App password','Email subject','Email message','Live preview','Send test email','Run reminder check now','Recent reminder delivery'])assert.equal(ui.includes(text),true,text);
+  assert.equal(main.includes('safeStorage.encryptString'),true);assert.equal(main.includes('setInterval(()=>processEmailReminders()'),true);assert.equal(preload.includes('sendTestEmail'),true);
 });
 test('Server sessions are scoped, hashed, sliding, revocable, and require an active account',()=>{
   const store=new Store(fixture().file,root);setupAdmin(store);

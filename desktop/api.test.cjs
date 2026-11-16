@@ -38,7 +38,7 @@ test('PHP browser saves and desktop saves share SQLite; invalid and stale writes
     const staffLogin=await request('login',{username:'staff',password:'staff123'}),staffToken=staffLogin.value.sessionToken;
     assert.equal((await request('load',undefined,undefined,undefined,staffToken)).ok,true);
     assert.equal((await request('data:export',{sections:['clients']},undefined,undefined,staffToken)).ok,true);
-    for(const [action,data] of [['users:list'],['tasks:save',{obligationKey:'1:2026:2550-Q:Q1'}],['tasks:delete',{obligationKey:'1:2026:2550-Q:Q1'}],['company:profile:save',{name:'No'}],['clients:fields:save',{fields:['RDO']}],['calendar:save',{rule_type:'holiday'}],['forms',loaded.value.forms],['data:import',{payload:{},sections:[]}],['audit:list',{}]] ){
+    for(const [action,data] of [['users:list'],['tasks:save',{obligationKey:'1:2026:2550-Q:Q1'}],['tasks:delete',{obligationKey:'1:2026:2550-Q:Q1'}],['email:settings:get'],['email:logs',{}],['company:profile:save',{name:'No'}],['clients:fields:save',{fields:['RDO']}],['calendar:save',{rule_type:'holiday'}],['forms',loaded.value.forms],['data:import',{payload:{},sections:[]}],['audit:list',{}]] ){
       const denied=await request(action,data,loaded.value.revision,undefined,staffToken);
       assert.equal(denied.ok,false,action);assert.match(denied.error,/Administrator access is required/,action);
     }

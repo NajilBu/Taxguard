@@ -10,6 +10,8 @@ TaxGuard 0.9.6 adds persistent employee task assignment to the compliance workfl
 - Assignments remain attached to completed filings for operational history and every assignment change is recorded in the audit log.
 - SQLite schema version 6 persists assignments and repairs missing runtime support tables safely during startup.
 - Compliance report cards retain a fixed height and no longer move or resize on hover.
+- Administrator email settings now support protected SMTP credentials, adjustable reminder timing, recipients, editable message templates, test delivery, duplicate prevention, and delivery history.
+- Automatic email checks connect assigned unfiled tasks to adjusted statutory or internal deadlines while TaxGuard is running.
 
 - First-run administrator setup replaces bundled default credentials.
 - Salted scrypt password hashes, backend sessions, inactivity expiry, sign-out revocation, and role-based permissions protect workspace access.
