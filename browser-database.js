@@ -24,6 +24,8 @@
     getUsers:()=>call('users:list'),
     saveUser:(userData)=>call('users:save',userData),
     deleteUser:(id)=>call('users:delete',{id}),
+    saveTaskAssignment:(data,revision)=>call('tasks:save',data,revision),
+    deleteTaskAssignment:(obligationKey,revision)=>call('tasks:delete',{obligationKey},revision),
     getCompanyProfile:()=>call('company:profile:get'),
     saveCompanyProfile:(profile)=>call('company:profile:save',profile),
     exportData:(sections)=>call('data:export',{sections}),

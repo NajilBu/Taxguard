@@ -121,3 +121,20 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username);
 CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
+
+CREATE TABLE IF NOT EXISTS task_assignments (
+  obligation_key TEXT PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  tax_year INTEGER NOT NULL,
+  form_code TEXT NOT NULL,
+  period TEXT NOT NULL,
+  assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),
+  internal_due_date TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  assigned_by TEXT NOT NULL,
+  assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id);
+CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);

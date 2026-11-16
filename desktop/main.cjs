@@ -47,6 +47,8 @@ else app.whenReady().then(async()=>{
       else if(action==='users:list')value=db.getUsers();
       else if(action==='users:save')value=db.saveUser(data);
       else if(action==='users:delete')value=db.deleteUser(data?.id);
+      else if(action==='tasks:save')value=db.saveTaskAssignment(data,revision,session.username);
+      else if(action==='tasks:delete')value=db.deleteTaskAssignment(data?.obligationKey,revision);
       else if(action==='company:get')value=db.getCompanyName();
       else if(action==='company:save')value=db.saveCompanyName(data?.name);
       else if(action==='company:profile:get')value=db.getCompanyProfile();

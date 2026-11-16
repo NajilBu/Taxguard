@@ -1,8 +1,15 @@
-# TaxGuard 0.9.5
+# TaxGuard 0.9.6
 
-TaxGuard 0.9.5 is the client-feedback release before 1.0. It combines the release hardening from 0.9.2 with completed workflow testing, consistent popup behavior, stricter account safeguards, and database integrity repairs.
+TaxGuard 0.9.6 adds persistent employee task assignment to the compliance workflow while retaining the release hardening completed for the client-feedback beta.
 
 ## Highlights
+
+- Administrators can assign, reassign, prioritize, schedule, annotate, and unassign filing obligations for active employees.
+- Employees can filter the Compliance Tracker to their own tasks, while assignment permissions remain administrator-only.
+- The tracker shows assignees, priorities, and internal deadlines; the dashboard summarizes employee workloads and overdue tasks.
+- Assignments remain attached to completed filings for operational history and every assignment change is recorded in the audit log.
+- SQLite schema version 6 persists assignments and repairs missing runtime support tables safely during startup.
+- Compliance report cards retain a fixed height and no longer move or resize on hover.
 
 - First-run administrator setup replaces bundled default credentials.
 - Salted scrypt password hashes, backend sessions, inactivity expiry, sign-out revocation, and role-based permissions protect workspace access.

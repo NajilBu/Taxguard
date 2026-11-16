@@ -6,9 +6,9 @@ const {parseCsv}=require('./migration.cjs');
 
 const SCRYPT_N=16384,SCRYPT_R=8,SCRYPT_P=1,SCRYPT_BYTES=64;
 const SESSION_IDLE_MS=30*60*1000;
-const CURRENT_SCHEMA_VERSION=5;
-const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
-const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
+const CURRENT_SCHEMA_VERSION=6;
+const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
+const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
 function legacyPasswordHash(password){return crypto.createHash('sha256').update(String(password)).digest('hex')}
 function hashPassword(password) {
   const salt=crypto.randomBytes(16),derived=crypto.scryptSync(String(password),salt,SCRYPT_BYTES,{N:SCRYPT_N,r:SCRYPT_R,p:SCRYPT_P});
@@ -87,6 +87,7 @@ class Store {
       if(version>CURRENT_SCHEMA_VERSION)throw Error(`This database uses schema version ${version}, but this TaxGuard release supports up to version ${CURRENT_SCHEMA_VERSION}. Install a newer TaxGuard release.`);
       if(existed&&version<CURRENT_SCHEMA_VERSION)this.migrationBackupPath=this.createMigrationBackup(version,CURRENT_SCHEMA_VERSION);
       for(let next=version+1;next<=CURRENT_SCHEMA_VERSION;next++)this.applyMigration(next,root);
+      this.ensureRuntimeTables();
     }catch(error){try{this.db.close()}catch{}throw Error(error.message.startsWith('Database')||error.message.startsWith('This database')?error.message:`Database could not be opened safely: ${error.message}`);}
     const defaults=JSON.parse(fs.readFileSync(path.join(root,'database/default-forms.json'),'utf8'));
     const insert=this.db.prepare('INSERT OR IGNORE INTO forms(code,name,frequency,schedule_json) VALUES(?,?,?,?)');
@@ -94,6 +95,9 @@ class Store {
     let changed=false;
     for(const f of defaults){changed=!!insert.run(f.id,f.name,f.frequency,JSON.stringify(f)).changes||changed;changed=!!fill.run(JSON.stringify(f),f.id).changes||changed;}
     if(changed||!this.db.prepare('SELECT id FROM deadlines LIMIT 1').get())this.saveForms(this.load().forms);
+  }
+  ensureRuntimeTables(){
+    this.db.exec("CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('electron','browser')),expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at); CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,username TEXT NOT NULL,role TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC); CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username); CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action); CREATE TABLE IF NOT EXISTS task_assignments(obligation_key TEXT PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,form_code TEXT NOT NULL,period TEXT NOT NULL,assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),internal_due_date TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id); CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);");
   }
   createMigrationBackup(from,to){
     const stamp=new Date().toISOString().replace(/[:.]/g,'-'),target=`${this.filename}.pre-migration-v${from}-to-v${to}-${stamp}.db`;
@@ -116,6 +120,7 @@ class Store {
       }else if(version===3)this.db.exec("CREATE TABLE IF NOT EXISTS client_documents(id INTEGER PRIMARY KEY AUTOINCREMENT,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,filing_key TEXT NOT NULL DEFAULT '',filename TEXT NOT NULL,mime_type TEXT NOT NULL,content_base64 TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_client_documents_client ON client_documents(client_id); CREATE TABLE IF NOT EXISTS calendar_rules(id INTEGER PRIMARY KEY AUTOINCREMENT,rule_type TEXT NOT NULL CHECK(rule_type IN ('holiday','extension')),rule_date TEXT NOT NULL,label TEXT NOT NULL DEFAULT '',form_code TEXT NOT NULL DEFAULT '',tax_year INTEGER NOT NULL DEFAULT 0,period TEXT NOT NULL DEFAULT '',adjusted_due TEXT NOT NULL DEFAULT '',source_url TEXT NOT NULL DEFAULT '');");
       else if(version===4)this.db.exec("CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('electron','browser')),expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);");
       else if(version===5)this.db.exec("CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,username TEXT NOT NULL,role TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC); CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username); CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);");
+      else if(version===6)this.db.exec("CREATE TABLE IF NOT EXISTS task_assignments(obligation_key TEXT PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,form_code TEXT NOT NULL,period TEXT NOT NULL,assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),internal_due_date TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id); CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);");
       else throw Error('Missing database migration '+version+'.');
       this.db.exec(`PRAGMA user_version=${version}; COMMIT`);
     }catch(error){try{this.db.exec('ROLLBACK')}catch{}throw Error(`Database migration ${version} failed: ${error.message}`);}
@@ -129,7 +134,44 @@ class Store {
     }
     const filings={};
     for(const r of this.db.prepare('SELECT fi.*, f.code, d.tax_year, d.period FROM filings fi JOIN forms f ON f.id=fi.form_id JOIN deadlines d ON d.id=fi.deadline_id').all()) filings[`${r.client_id}:${r.tax_year}:${r.code}:${r.period}`]={date:r.filing_date,reference:r.reference_number,remarks:r.remarks};
-    return {clients,filings,forms,revision:this.revision()};
+    return {clients,filings,forms,assignments:this.getTaskAssignments(),taskUsers:this.getTaskUsers(),revision:this.revision()};
+  }
+  getTaskUsers(){return this.db.prepare("SELECT id,username,role FROM users WHERE is_active=1 ORDER BY username COLLATE NOCASE").all();}
+  getTaskAssignments(){
+    return this.db.prepare("SELECT ta.obligation_key AS obligationKey,ta.client_id AS clientId,ta.tax_year AS taxYear,ta.form_code AS formCode,ta.period,ta.assigned_user_id AS assignedUserId,u.username AS assignedUsername,u.role AS assignedRole,ta.priority,ta.internal_due_date AS internalDueDate,ta.notes,ta.assigned_by AS assignedBy,ta.assigned_at AS assignedAt,ta.updated_at AS updatedAt FROM task_assignments ta JOIN users u ON u.id=ta.assigned_user_id ORDER BY ta.tax_year,ta.obligation_key").all();
+  }
+  validateTaskAssignment(data){
+    if(!data||typeof data!=='object')throw Error('Invalid task assignment.');
+    const key=required(data.obligationKey,'Obligation'),parts=key.split(':');
+    if(parts.length!==4)throw Error('Invalid obligation key.');
+    const clientId=Number(parts[0]),taxYear=Number(parts[1]),formCode=parts[2],period=parts[3],assignedUserId=Number(data.assignedUserId);
+    if(!Number.isSafeInteger(clientId)||!Number.isInteger(taxYear)||taxYear<1000||taxYear>9998||!formCode||!period)throw Error('Invalid obligation key.');
+    if(!this.db.prepare('SELECT 1 FROM clients WHERE id=?').get(clientId))throw Error('Client no longer exists.');
+    const form=this.db.prepare('SELECT id,schedule_json FROM forms WHERE code=?').get(formCode);
+    if(!form)throw Error('Form no longer exists.');
+    const schedule=JSON.parse(form.schedule_json||'{}');
+    if(!Array.isArray(schedule.periods)||!schedule.periods.includes(period))throw Error('Covered period no longer exists.');
+    const user=this.db.prepare('SELECT id FROM users WHERE id=? AND is_active=1').get(assignedUserId);
+    if(!user)throw Error('Select an active employee.');
+    const priority=String(data.priority||'Normal');
+    if(!['Low','Normal','High','Urgent'].includes(priority))throw Error('Invalid task priority.');
+    const internalDueDate=String(data.internalDueDate||'');
+    if(internalDueDate&&!date(internalDueDate))throw Error('Invalid internal deadline.');
+    if(internalDueDate&&internalDueDate>scheduleDate(schedule,period,taxYear))throw Error('Internal deadline cannot be after the statutory due date.');
+    const notes=String(data.notes||'').trim();if(notes.length>1000)throw Error('Task remarks must be 1000 characters or fewer.');
+    return {key,clientId,taxYear,formCode,period,assignedUserId,priority,internalDueDate,notes};
+  }
+  saveTaskAssignment(data,expected,assignedBy){
+    if(!Number.isSafeInteger(expected))throw Error('Reload TaxGuard before saving.');
+    const task=this.validateTaskAssignment(data),actor=required(assignedBy,'Assigned by');
+    this.transaction(()=>{this.checkRevision(expected);this.db.prepare("INSERT INTO task_assignments(obligation_key,client_id,tax_year,form_code,period,assigned_user_id,priority,internal_due_date,notes,assigned_by) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(obligation_key) DO UPDATE SET assigned_user_id=excluded.assigned_user_id,priority=excluded.priority,internal_due_date=excluded.internal_due_date,notes=excluded.notes,assigned_by=excluded.assigned_by,updated_at=CURRENT_TIMESTAMP").run(task.key,task.clientId,task.taxYear,task.formCode,task.period,task.assignedUserId,task.priority,task.internalDueDate,task.notes,actor);this.bumpRevision();});
+    return {assignments:this.getTaskAssignments(),revision:this.revision()};
+  }
+  deleteTaskAssignment(obligationKey,expected){
+    if(!Number.isSafeInteger(expected))throw Error('Reload TaxGuard before saving.');
+    const key=required(obligationKey,'Obligation');
+    this.transaction(()=>{this.checkRevision(expected);this.db.prepare('DELETE FROM task_assignments WHERE obligation_key=?').run(key);this.bumpRevision();});
+    return {assignments:this.getTaskAssignments(),revision:this.revision()};
   }
   revision(){return Number(this.db.prepare("SELECT value FROM workspace_meta WHERE key='revision'").get().value)}
   checkRevision(expected){if(expected!==undefined&&expected!==this.revision())throw Error('Records changed in another window. The latest records have been loaded; reopen and try your edit again.');}
@@ -297,6 +339,7 @@ class Store {
     }else if(action==='forms'){summary={formCodes:(data||[]).map(form=>form.id)};entityType='form';}
     else if(action.startsWith('users:')){entityType='user';entityId=String(data?.id||data?.username||'');summary={username:data?.username,role:data?.role,is_active:data?.is_active};}
     else if(action.startsWith('documents:')){entityType='document';entityId=String(data?.id||data?.clientId||'');summary={clientId:data?.clientId,filename:data?.filename,filingKey:data?.filingKey||''};}
+    else if(action.startsWith('tasks:')){entityType='task';entityId=String(data?.obligationKey||'');summary={assignedUserId:data?.assignedUserId,priority:data?.priority,internalDueDate:data?.internalDueDate};}
     else if(action.startsWith('company:')){entityType='company';summary={name:data?.name,descriptionChanged:data?.description!==undefined,logoChanged:data?.logo!==undefined};}
     else if(action.startsWith('calendar:')){entityType='calendar';entityId=String(data?.id||'');summary={type:data?.rule_type,date:data?.rule_date,form:data?.form_code,period:data?.period};}
     else if(action.startsWith('clients:fields')){entityType='client-field';summary={fields:data?.fields,oldName:data?.oldName,newName:data?.newName};}

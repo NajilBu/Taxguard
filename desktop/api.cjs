@@ -29,6 +29,8 @@ process.stdin.on('end',async()=>{
     else if(action==='users:list')value=store.getUsers();
     else if(action==='users:save')value=store.saveUser(data);
     else if(action==='users:delete')value=store.deleteUser(data?.id);
+    else if(action==='tasks:save')value=store.saveTaskAssignment(data,revision,session.username);
+    else if(action==='tasks:delete')value=store.deleteTaskAssignment(data?.obligationKey,revision);
     else if(action==='company:profile:get')value=store.getCompanyProfile();
     else if(action==='company:profile:save')value=store.saveCompanyProfile(data);
     else if(action==='documents:list')value=store.listClientDocuments(data?.clientId);

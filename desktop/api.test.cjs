@@ -38,17 +38,21 @@ test('PHP browser saves and desktop saves share SQLite; invalid and stale writes
     const staffLogin=await request('login',{username:'staff',password:'staff123'}),staffToken=staffLogin.value.sessionToken;
     assert.equal((await request('load',undefined,undefined,undefined,staffToken)).ok,true);
     assert.equal((await request('data:export',{sections:['clients']},undefined,undefined,staffToken)).ok,true);
-    for(const [action,data] of [['users:list'],['company:profile:save',{name:'No'}],['clients:fields:save',{fields:['RDO']}],['calendar:save',{rule_type:'holiday'}],['forms',loaded.value.forms],['data:import',{payload:{},sections:[]}],['audit:list',{}]] ){
+    for(const [action,data] of [['users:list'],['tasks:save',{obligationKey:'1:2026:2550-Q:Q1'}],['tasks:delete',{obligationKey:'1:2026:2550-Q:Q1'}],['company:profile:save',{name:'No'}],['clients:fields:save',{fields:['RDO']}],['calendar:save',{rule_type:'holiday'}],['forms',loaded.value.forms],['data:import',{payload:{},sections:[]}],['audit:list',{}]] ){
       const denied=await request(action,data,loaded.value.revision,undefined,staffToken);
       assert.equal(denied.ok,false,action);assert.match(denied.error,/Administrator access is required/,action);
     }
     assert.equal((await request('auth:setup',{company_name:'Other',username:'other',password:'secure123'})).ok,false);
     const state=loaded.value;state.clients[0].remarks='Saved through PHP';
     const saved=await request('save',state,state.revision);assert.equal(saved.ok,true);
+    const users=await request('users:list'),staff=users.value.find(user=>user.username==='staff');
+    const taskSaved=await request('tasks:save',{obligationKey:'1:2026:2550-Q:Q1',assignedUserId:staff.id,priority:'High',internalDueDate:'2026-04-20',notes:'API assignment'},saved.value);
+    assert.equal(taskSaved.ok,true);assert.equal((await request('load')).value.assignments[0].assignedUsername,'staff');
     const audit=await request('audit:list',{});assert.equal(audit.ok,true);assert.ok(audit.value.some(row=>row.action==='save'&&row.username==='owner'));
+    assert.ok(audit.value.some(row=>row.action==='tasks:save'&&row.username==='owner'));
     store=new Store(file,root);assert.equal(store.load().clients[0].remarks,'Saved through PHP');
     const forms=store.load().forms;forms[0].overrides={2026:{Q1:'2026-05-20'}};
-    const updated=await request('forms',forms,saved.value);assert.equal(updated.ok,true);
+    const updated=await request('forms',forms,taskSaved.value.revision);assert.equal(updated.ok,true);
     assert.equal(store.load().forms[0].overrides[2026].Q1,'2026-05-20');
     const desktop=store.load();desktop.clients[0].remarks='Saved through desktop';store.saveState(desktop,desktop.revision);
     const current=await request('load');assert.equal(current.value.clients[0].remarks,'Saved through desktop');

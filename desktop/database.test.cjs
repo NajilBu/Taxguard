@@ -253,6 +253,43 @@ test('Newer and corrupted databases or backups are rejected safely',()=>{
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'taxguard-db-test-'));return {dir,file:path.join(dir,'taxguard.db')}}
 function setupAdmin(store,company='EOO Tax & Accounting'){return store.setupAdministrator({company_name:company,username:'admin',password:'taxguard2026'})}
 const client={id:1,name:'Test client',tin:'123-456-789-000',type:'Corporation',tax:'VAT',status:'Active',start:'2025-01-01',remarks:'Test',forms:['2550-Q']};
+test('Task assignments persist, validate employees, support reassignment, and preserve revision safety',()=>{
+  const {file}=fixture();let store=new Store(file,root);
+  store.setupAdministrator({company_name:'Task Firm',username:'owner',password:'secure123'});
+  store.saveUser({username:'associate',company_name:'Task Firm',role:'Tax Associate',password:'secure123'});
+  store.saveUser({username:'auditor',company_name:'Task Firm',role:'Auditor',password:'secure123'});
+  store.saveState({clients:[client],filings:{}});
+  const users=store.getTaskUsers(),associate=users.find(user=>user.username==='associate'),auditor=users.find(user=>user.username==='auditor');
+  const key='1:2026:2550-Q:Q1',revision=store.load().revision;
+  const saved=store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'High',internalDueDate:'2026-04-20',notes:'Prepare and review.'},revision,'owner');
+  assert.equal(saved.assignments[0].assignedUsername,'associate');
+  assert.equal(saved.assignments[0].priority,'High');
+  assert.equal(saved.assignments[0].internalDueDate,'2026-04-20');
+  assert.throws(()=>store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'Urgent'},revision,'owner'),/changed in another window/);
+  assert.throws(()=>store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'Impossible'},saved.revision,'owner'),/Invalid task priority/);
+  store.close();store=new Store(file,root);
+  const persisted=store.load();assert.equal(persisted.assignments[0].notes,'Prepare and review.');
+  const reassigned=store.saveTaskAssignment({obligationKey:key,assignedUserId:auditor.id,priority:'Urgent',internalDueDate:'2026-04-15',notes:'Final review.'},persisted.revision,'owner');
+  assert.equal(reassigned.assignments[0].assignedUsername,'auditor');
+  const removed=store.deleteTaskAssignment(key,reassigned.revision);assert.deepEqual(removed.assignments,[]);
+  store.close();
+});
+test('Task assignment UI exposes workload, My Tasks, assignment filters, and filing-modal controls',()=>{
+  const app=fs.readFileSync(path.join(root,'app.js'),'utf8'),style=fs.readFileSync(path.join(root,'style.css'),'utf8');
+  for(const text of ['Employee task workload','My tasks','Unassigned','Assigned to','Assign task','Reassign task','Internal deadline','openTaskAssignmentDialog'])assert.equal(app.includes(text),true,text);
+  assert.equal(style.includes('.filing-task-section'),true);
+  assert.equal(style.includes('.priority-urgent'),true);
+});
+test('Startup repairs missing versioned runtime tables even when user_version is current',()=>{
+  const {file}=fixture();let store=new Store(file,root);
+  store.db.exec('DROP TABLE auth_sessions; DROP TABLE audit_log; DROP TABLE task_assignments;');
+  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version,CURRENT_SCHEMA_VERSION);
+  store.close();store=new Store(file,root);
+  assert.doesNotThrow(()=>store.revokeSessions('electron'));
+  assert.doesNotThrow(()=>store.getAuditLogs({}));
+  assert.deepEqual(store.getTaskAssignments(),[]);
+  store.close();
+});
 test('Server sessions are scoped, hashed, sliding, revocable, and require an active account',()=>{
   const store=new Store(fixture().file,root);setupAdmin(store);
   try{
@@ -486,7 +523,8 @@ test('All 3 report cards have interactive card-click previews, enlarged comment 
   assert.equal(dbUiJs.includes('rows="6"'),true);
   const styleCss=fs.readFileSync(path.join(root,'style.css'),'utf8');
   assert.equal(styleCss.includes('cursor:pointer'),true);
-  assert.equal(styleCss.includes('min-height:150px'),true);
+  assert.equal(styleCss.includes('height:196px;min-height:196px;max-height:196px'),true);
+  assert.equal(styleCss.includes('.report-card:hover,.report-card:active{transform:none}'),true);
 });
 test('Report preview saves PDF directly without triggering print dialog prompt',()=>{
   const dbUiJs=fs.readFileSync(path.join(root,'database-ui.js'),'utf8');
@@ -720,7 +758,7 @@ test('Avatar initials resolve dynamically from username and firm (e.g. FeviRuth 
 test('Release package excludes live data, samples, tests, and development artifacts',()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const packaged=new Set(manifest.build.files);
-  assert.equal(manifest.version,'0.9.5');
+  assert.equal(manifest.version,'0.9.6');
   assert.equal(packaged.has('database/schema.sql'),true);
   assert.equal(packaged.has('database/default-forms.json'),true);
   assert.equal(packaged.has('database/**/*'),false);

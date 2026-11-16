@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('taxguardDB',{
   getUsers:()=>call('users:list'),
   saveUser:(userData)=>call('users:save',userData),
   deleteUser:(id)=>call('users:delete',{id}),
+  saveTaskAssignment:(data,revision)=>call('tasks:save',data,revision),
+  deleteTaskAssignment:(obligationKey,revision)=>call('tasks:delete',{obligationKey},revision),
   getCompanyName:()=>call('company:get'),
   saveCompanyName:(name)=>call('company:save',{name}),
   getCompanyProfile:()=>call('company:profile:get'),
