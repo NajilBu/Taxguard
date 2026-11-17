@@ -1,6 +1,6 @@
-# TaxGuard 0.9.6
+# TaxGuard 0.9.7
 
-TaxGuard 0.9.6 adds persistent employee task assignment to the compliance workflow while retaining the release hardening completed for the client-feedback beta.
+TaxGuard 0.9.7 expands the client-feedback beta with client-addressed email reminders, branded delivery, safer manual sending, and clearer administrator review controls.
 
 ## Highlights
 
@@ -12,6 +12,12 @@ TaxGuard 0.9.6 adds persistent employee task assignment to the compliance workfl
 - Compliance report cards retain a fixed height and no longer move or resize on hover.
 - Administrator email settings now support protected SMTP credentials, adjustable reminder timing, recipients, editable message templates, test delivery, duplicate prevention, and delivery history.
 - Automatic email checks connect assigned unfiled tasks to adjusted statutory or internal deadlines while TaxGuard is running.
+- Client profiles now store validated email addresses and preserve them through Excel import, export, backup, and restore workflows.
+- Reminder delivery can target each active client, internal recipients, or both, with one private message per recipient.
+- Company branding supplies the sender display name and an inline company-logo header in HTML emails while retaining a plain-text fallback.
+- Manual reminder checks open a selectable recipient preview; missing addresses and previously sent reminders are identified before confirmation.
+- Test and selected reminder sends display a blocking progress modal until delivery succeeds or fails.
+- The administrator audit log displays five fixed-height rows per page with filter-aware pagination.
 
 - First-run administrator setup replaces bundled default credentials.
 - Salted scrypt password hashes, backend sessions, inactivity expiry, sign-out revocation, and role-based permissions protect workspace access.
@@ -43,7 +49,7 @@ TaxGuard 0.9.6 adds persistent employee task assignment to the compliance workfl
 
 ## Verification
 
-- Automated unit and integration suite: 54 tests.
+- Automated unit and integration suite: 60 tests.
 - Full desktop workflow smoke test passed, including filing confirmation, documents, reports, year history, pullout and pull-in, role permissions, logout reset, and popup dismissal.
 - Localhost browser authentication and protected-data smoke test passed.
 - SQLite integrity check passed after rebuilding and checkpointing the development database.

@@ -134,7 +134,7 @@ function complianceStatus(obs){
 function status(c,obs){return complianceStatus(obs.filter(o=>o.c.id===c.id));}
 function filteredClientRows(clients,search,taxType,businessType,sortOrder){
   const term=search.trim().toLocaleLowerCase();
-  return clients.filter(c=>(c.name+' '+c.tin).toLocaleLowerCase().includes(term)
+  return clients.filter(c=>(c.name+' '+c.tin+' '+(c.email||'')).toLocaleLowerCase().includes(term)
     &&(taxType==='all'||c.tax===taxType)
     &&(businessType==='all'||c.type===businessType))
     .sort((a,b)=>(sortOrder==='za'?-1:1)*a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.tin.localeCompare(b.tin));
@@ -253,7 +253,7 @@ function go(p){focusedObligationKey=null;setAuthState(true);trackerPage=1;page=p
 function editClient(id){
   const original=state.clients.find(c=>c.id===id);
   const selectedYear=year;
-  const c=clientForYear(original||{name:'',tin:'',type:'Sole proprietorship',status:'Active',tax:'NVAT',start:today,forms:[]},selectedYear);
+  const c=clientForYear(original||{name:'',tin:'',email:'',type:'Sole proprietorship',status:'Active',tax:'NVAT',start:today,forms:[]},selectedYear);
   const m=workspaceDialog();
   const select=(name,label,options,value)=>`<div${name==='income'?' style="grid-column:1 / -1"':''}><label>${label}</label><select name="${name}">${options.map(([v,text])=>`<option value="${esc(v)}" ${value===v?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
   const yesNo=[['unknown','Not confirmed'],['yes','Yes'],['no','No']];
@@ -264,6 +264,7 @@ function editClient(id){
   m.innerHTML=`<h2>${id?'Edit client':'Add a client'}</h2><p>Filing requirements for <strong>${selectedYear}</strong>. Other years keep their existing requirements.</p>
     <form id="client-form"><label>Client name</label><input name="name" required value="${esc(c.name)}">
     <div class="form-grid"><div><label>TIN</label><input name="tin" required placeholder="000-000-000-000" value="${esc(c.tin)}"></div>
+    <div><label>Email <span class="subtle">(for reminders)</span></label><input name="email" type="email" maxlength="254" placeholder="client@example.com" value="${esc(c.email||'')}"></div>
     <div><label>Start of filing</label><input name="start" type="date" required value="${esc(c.start)}"></div>
     ${fields.map(([n,l,opts])=>select(n,l,opts.map(v=>[v,v]),c[n])).join('')}</div>
     <div id="client-registration-fields">
@@ -378,13 +379,14 @@ function editClient(id){
     e.preventDefault();
     const d=new FormData(form),profile=readProfile();
     const selected=[...new Set([...d.getAll('forms'),...locked])];
-    const name=String(d.get('name')).trim(),tinValue=String(d.get('tin')).trim();
+    const name=String(d.get('name')).trim(),tinValue=String(d.get('tin')).trim(),email=String(d.get('email')||'').trim().toLowerCase();
     if(!name)return;
     if(!/^\d{3}-\d{3}-\d{3}-\d{3}$/.test(tinValue)){notify('TIN must use 000-000-000-000.');return;}
     if(state.clients.some(c=>c.id!==id&&c.tin===tinValue)){notify('This TIN is already registered.');return;}
+    if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){notify('Enter a valid client email address.');return;}
     profile.forms=selected;
     profile.periods=Object.fromEntries(Object.entries(periods).filter(([code])=>selected.includes(code)));
-    const value={...(original||{type:profile.type,tax:profile.tax,forms:[]}),id:id||Date.now(),name,tin:tinValue,
+    const value={...(original||{type:profile.type,tax:profile.tax,forms:[]}),id:id||Date.now(),name,tin:tinValue,email,
       start:String(d.get('start')),status:String(d.get('status')),remarks:String(d.get('remarks')),
       customFields:{...c.customFields,...Object.fromEntries([...form.querySelectorAll('.custom-client-field')].map(input=>[input.dataset.field,input.value]))},
       yearProfiles:{...original?.yearProfiles,[selectedYear]:profile}};
@@ -649,6 +651,7 @@ function clientModal(id,reuse=false){
     </div>
     <div class="client-detail-grid">
       <div><small>TIN</small><strong>${esc(c.tin)}</strong></div>
+      <div><small>Email</small><strong>${esc(c.email||'Not provided')}</strong></div>
       <div><small>Start of filing</small><strong>${esc(c.start)}</strong></div>
       <div><small>Required forms</small><strong>${c.forms.map(esc).join(', ')}</strong></div>
       <div><small>${year} Annual status</small><strong>${badge(annualStatus)}</strong></div>

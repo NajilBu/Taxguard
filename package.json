@@ -1,7 +1,7 @@
 {
   "name": "taxguard-desktop",
   "productName": "TaxGuard",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {

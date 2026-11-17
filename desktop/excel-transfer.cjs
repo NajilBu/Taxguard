@@ -17,8 +17,8 @@ async function exportWorkbook(store,sections,options){
   info.addRow(['Year range',`${options?.yearFrom||''} - ${options?.yearTo||''}`]);
   if(payload.sections.clients){
     const sheet=workbook.addWorksheet('Clients');
-    sheet.addRow(['Client name','TIN','Business type','Tax type','Start of filing','Required forms','Status','Remarks']);
-    payload.sections.clients.forEach(c=>sheet.addRow([c.name,c.tin,c.type,c.tax,dateText(c.start),c.forms.join(', '),c.status,c.remarks||'']));
+    sheet.addRow(['Client name','TIN','Business type','Tax type','Start of filing','Required forms','Status','Remarks','Email']);
+    payload.sections.clients.forEach(c=>sheet.addRow([c.name,c.tin,c.type,c.tax,dateText(c.start),c.forms.join(', '),c.status,c.remarks||'',c.email||'']));
     sheet.columns.forEach(column=>{column.width=22});
   }
   if(payload.sections.filings){
@@ -52,7 +52,7 @@ async function readWorkbook(base64){
     const clientsSheet=workbook.getWorksheet('Clients'),filingsSheet=workbook.getWorksheet('Filings');
     const clients=[],byTin=new Map();
     const cellText=cell=>{const value=cell.value;return value instanceof Date?value.toISOString().slice(0,10):String(value||'');};
-    clientsSheet?.eachRow((row,n)=>{if(n===1)return;const c={id:clients.length+1,name:cellText(row.getCell(1)),tin:cellText(row.getCell(2)),type:cellText(row.getCell(3)),tax:cellText(row.getCell(4)),start:cellText(row.getCell(5)),forms:cellText(row.getCell(6)).split(',').map(form=>form.trim()).filter(Boolean),status:cellText(row.getCell(7))||'Active',remarks:cellText(row.getCell(8))};if(!/^\d{4}-\d{2}-\d{2}$/.test(c.start)||!c.tin)throw Error(`Invalid client row ${n}.`);clients.push(c);byTin.set(c.tin,c.id);});
+    clientsSheet?.eachRow((row,n)=>{if(n===1)return;const c={id:clients.length+1,name:cellText(row.getCell(1)),tin:cellText(row.getCell(2)),type:cellText(row.getCell(3)),tax:cellText(row.getCell(4)),start:cellText(row.getCell(5)),forms:cellText(row.getCell(6)).split(',').map(form=>form.trim()).filter(Boolean),status:cellText(row.getCell(7))||'Active',remarks:cellText(row.getCell(8)),email:cellText(row.getCell(9))};if(!/^\d{4}-\d{2}-\d{2}$/.test(c.start)||!c.tin)throw Error(`Invalid client row ${n}.`);clients.push(c);byTin.set(c.tin,c.id);});
     const filings={};filingsSheet?.eachRow((row,n)=>{if(n===1)return;const tin=String(row.getCell(1).value||''),form=String(row.getCell(2).value||''),year=Number(row.getCell(3).value),period=String(row.getCell(4).value||'');const id=byTin.get(tin);if(id&&form&&Number.isInteger(year)&&period)filings[`${id}:${year}:${form}:${period}`]={status:String(row.getCell(5).value||''),date:String(row.getCell(6).value||''),reference:String(row.getCell(7).value||'')};});
     return {format:'taxguard-data-v1',sections:{clients,filings},references:{clients:clients.map(c=>({id:c.id,tin:c.tin}))}};
   }

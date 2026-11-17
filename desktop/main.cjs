@@ -33,23 +33,50 @@ else app.whenReady().then(async()=>{
     if(!settings.smtpHost||!settings.senderEmail||!settings.smtpUser||!password)throw Error('Complete the SMTP server, sender, username, and app password settings first.');
     return {settings,transport:nodemailer.createTransport({host:settings.smtpHost,port:settings.smtpPort,secure:settings.security==='tls',requireTLS:settings.security==='starttls',auth:{user:settings.smtpUser,pass:password},tls:{rejectUnauthorized:true}})};
   };
-  const fillTemplate=(template,item,days)=>String(template).replace(/\{(client_name|form_code|period|due_date|internal_deadline|assigned_employee|priority|days_remaining)\}/g,(_match,key)=>({client_name:item.clientName,form_code:item.formCode,period:item.period,due_date:item.dueDate,internal_deadline:item.dueDate,assigned_employee:item.assignedEmployee,priority:item.priority,days_remaining:days<0?`${Math.abs(days)} day(s) overdue`:String(days)}[key]||''));
-  const processEmailReminders=async({force=false}={})=>{
-    const settings=db.getEmailSettings();if(!settings.enabled&&!force)return {sent:0,failed:0,skipped:0,message:'Automatic reminders are disabled.'};
-    const recipients=settings.recipients.split(',').map(value=>value.trim()).filter(Boolean);if(!recipients.length)throw Error('Add at least one reminder recipient.');
-    const {transport}=createEmailTransport(),today=new Date(),todayUtc=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());let sent=0,failed=0,skipped=0;
+  const escapeEmailHtml=value=>String(value||'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const brandedEmail=(settings,text)=>{
+    const company=db.getCompanyProfile(),displayName=settings.senderName||company.name||settings.senderEmail;
+    const logoMatch=/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(company.logo||'');
+    const initials=String(displayName).split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase()||'TG';
+    const logoHtml=logoMatch?'<img src="cid:taxguard-company-logo" alt="Company logo" width="56" height="56" style="display:block;width:56px;height:56px;object-fit:contain;border-radius:14px">':`<div style="width:56px;height:56px;border-radius:14px;background:#eaf1ff;color:#2766db;font:700 18px Arial,sans-serif;line-height:56px;text-align:center">${escapeEmailHtml(initials)}</div>`;
+    const html=`<!doctype html><html><body style="margin:0;background:#f3f6fa;color:#18304d;font-family:Arial,sans-serif"><div style="max-width:640px;margin:0 auto;padding:24px"><div style="background:#ffffff;border:1px solid #dce5f1;border-radius:16px;overflow:hidden"><div style="display:flex;align-items:center;gap:16px;padding:24px;background:#f8faff;border-bottom:1px solid #e3eaf4">${logoHtml}<div><div style="font-size:19px;font-weight:700">${escapeEmailHtml(displayName)}</div><div style="margin-top:4px;color:#71839b;font-size:13px">${escapeEmailHtml(company.description||'Tax compliance reminder')}</div></div></div><div style="padding:28px;font-size:15px;line-height:1.65;white-space:pre-wrap">${escapeEmailHtml(text)}</div></div><div style="padding:14px;text-align:center;color:#8796aa;font-size:12px">Sent by TaxGuard Compliance Workspace</div></div></body></html>`;
+    const attachments=logoMatch?[{filename:'company-logo',content:Buffer.from(logoMatch[2].replace(/\s/g,''),'base64'),contentType:logoMatch[1],cid:'taxguard-company-logo',contentDisposition:'inline'}]:[];
+    return {from:{name:displayName,address:settings.senderEmail},text,html,attachments};
+  };
+  const fillTemplate=(template,item,days)=>String(template).replace(/\{(client_name|client_email|form_code|period|due_date|internal_deadline|assigned_employee|priority|days_remaining)\}/g,(_match,key)=>({client_name:item.clientName,client_email:item.clientEmail||'',form_code:item.formCode,period:item.period,due_date:item.dueDate,internal_deadline:item.dueDate,assigned_employee:item.assignedEmployee,priority:item.priority,days_remaining:days<0?`${Math.abs(days)} day(s) overdue`:String(days)}[key]||''));
+  const buildReminderPlan=({force=false}={})=>{
+    const settings=db.getEmailSettings();if(!settings.enabled&&!force)return {settings,rows:[],message:'Automatic reminders are disabled.'};
+    const internalRecipients=settings.recipients.split(',').map(value=>value.trim()).filter(Boolean),includeClient=['client','both'].includes(settings.recipientMode),includeInternal=['internal','both'].includes(settings.recipientMode);
+    if(includeInternal&&!internalRecipients.length)throw Error('Add at least one internal reminder recipient.');
+    const today=new Date(),todayUtc=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()),rows=[];
     for(const item of db.getReminderCandidates()){
       const [y,m,d]=item.dueDate.split('-').map(Number),days=Math.round((Date.UTC(y,m-1,d)-todayUtc)/86400000);
       const threshold=days<0?(settings.thresholds.includes(-1)?-1:undefined):settings.thresholds.filter(value=>value>=0&&days<=value).sort((a,b)=>a-b)[0];
       if(threshold===undefined)continue;
       const subject=fillTemplate(settings.subjectTemplate,item,days),text=fillTemplate(settings.bodyTemplate,item,days);
+      if(includeClient&&!item.clientEmail)rows.push({id:Buffer.from(JSON.stringify([item.obligationKey,threshold,'missing-client-email'])).toString('base64url'),obligationKey:item.obligationKey,clientName:item.clientName,recipient:'No client email',formCode:item.formCode,period:item.period,dueDate:item.dueDate,daysRemaining:days,threshold,available:false,reason:'Client email is missing',subject,text});
+      const recipients=[...new Set([...(includeClient&&item.clientEmail?[item.clientEmail]:[]),...(includeInternal?internalRecipients:[])])];
       for(const recipient of recipients){
-        if(db.emailReminderWasSent(item.obligationKey,threshold,recipient)){skipped++;continue;}
-        try{await transport.sendMail({from:{name:settings.senderName||settings.senderEmail,address:settings.senderEmail},to:recipient,subject,text});db.recordEmailReminder({obligationKey:item.obligationKey,threshold,recipient,status:'sent',subject});sent++;}
-        catch(error){db.recordEmailReminder({obligationKey:item.obligationKey,threshold,recipient,status:'failed',subject,error:error.message});failed++;}
+        const alreadySent=db.emailReminderWasSent(item.obligationKey,threshold,recipient);
+        rows.push({id:Buffer.from(JSON.stringify([item.obligationKey,threshold,recipient])).toString('base64url'),obligationKey:item.obligationKey,clientName:item.clientName,recipient,formCode:item.formCode,period:item.period,dueDate:item.dueDate,daysRemaining:days,threshold,available:!alreadySent,reason:alreadySent?'Already sent for this reminder timing':'Ready to send',subject,text});
       }
     }
-    return {sent,failed,skipped,message:`${sent} sent, ${failed} failed, ${skipped} already sent.`};
+    return {settings,rows,message:`${rows.filter(row=>row.available).length} reminder email${rows.filter(row=>row.available).length===1?'':'s'} available.`};
+  };
+  const processEmailReminders=async({force=false,selectedIds}={})=>{
+    if(selectedIds!==undefined&&(!Array.isArray(selectedIds)||selectedIds.length>5000||selectedIds.some(id=>typeof id!=='string'||id.length>2000)))throw Error('Invalid reminder selection.');
+    const plan=buildReminderPlan({force}),selected=selectedIds===undefined?null:new Set(selectedIds),known=new Set(plan.rows.map(row=>row.id));
+    if(selected&&[...selected].some(id=>!known.has(id)))throw Error('The reminder list changed. Open the reminder check again.');
+    const rows=plan.rows.filter(row=>row.available&&(!selected||selected.has(row.id)));
+    let sent=0,failed=0,skipped=selected?0:plan.rows.length-rows.length;
+    if(!selected)for(const row of plan.rows.filter(row=>!row.available&&row.reason==='Client email is missing'))db.recordEmailReminder({obligationKey:row.obligationKey,threshold:row.threshold,recipient:'Client email',status:'skipped',subject:row.subject,error:row.reason});
+    if(!rows.length)return {sent,failed,skipped,message:selected?'No reminder emails were selected.':plan.message};
+    const {transport}=createEmailTransport();
+    for(const row of rows){
+      try{await transport.sendMail({...brandedEmail(plan.settings,row.text),to:row.recipient,subject:row.subject});db.recordEmailReminder({obligationKey:row.obligationKey,threshold:row.threshold,recipient:row.recipient,status:'sent',subject:row.subject});sent++;}
+      catch(error){db.recordEmailReminder({obligationKey:row.obligationKey,threshold:row.threshold,recipient:row.recipient,status:'failed',subject:row.subject,error:error.message});failed++;}
+    }
+    return {sent,failed,skipped,message:`${sent} sent, ${failed} failed, ${skipped} skipped or already sent.`};
   };
   if(!smoke){
     try{
@@ -127,10 +154,12 @@ else app.whenReady().then(async()=>{
   ipcMain.handle('email:test',async(e,recipient,sessionToken)=>{
     const session=authorize(e,sessionToken,'email:test'),{settings,transport}=createEmailTransport();
     const target=String(recipient||settings.recipients.split(',')[0]||'').trim();if(!target)throw Error('Enter a test recipient.');
-    await transport.sendMail({from:{name:settings.senderName||settings.senderEmail,address:settings.senderEmail},to:target,subject:'TaxGuard email configuration test',text:'This test confirms that TaxGuard can send deadline reminder emails from this workstation.'});
+    const text='This test confirms that TaxGuard can send branded deadline reminder emails from this workstation.';
+    await transport.sendMail({...brandedEmail(settings,text),to:target,subject:'TaxGuard email configuration test'});
     db.recordAudit(session,'email:test',{recipient:target});return {sent:true,recipient:target};
   });
-  ipcMain.handle('email:run',async(e,sessionToken)=>{const session=authorize(e,sessionToken,'email:run'),result=await processEmailReminders({force:true});db.recordAudit(session,'email:run',result);return result;});
+  ipcMain.handle('email:preview',(e,sessionToken)=>{authorize(e,sessionToken,'email:preview');const plan=buildReminderPlan({force:true});return {message:plan.message,rows:plan.rows.map(({subject,text,...row})=>row)};});
+  ipcMain.handle('email:run',async(e,data,sessionToken)=>{const session=authorize(e,sessionToken,'email:run'),result=await processEmailReminders({force:true,selectedIds:data?.selectedIds});db.recordAudit(session,'email:run',result);return result;});
   ipcMain.handle('data:export-xlsx',async(e,sections,options,sessionToken)=>{
     authorize(e,sessionToken,'data:export-xlsx');
     return excelTransfer.exportWorkbook(db,sections,options);
@@ -253,10 +282,13 @@ else app.whenReady().then(async()=>{
       if(!document.body.classList.contains('logged-in'))throw Error('Desktop login failed');
       if(getComputedStyle(document.querySelector('#login-landing')).display!=='none')throw Error('Landing still visible after login');
       go('settings');
-      const emailSettings=document.querySelector('#email-settings-form');
-      if(!emailSettings)throw Error('Admin email settings are missing');
+      const emailSummary=document.querySelector('.email-settings-summary');if(!emailSummary||!document.querySelector('#edit-email-configuration'))throw Error('Admin email summary is missing');
+      document.querySelector('#edit-email-configuration').click();const emailSettings=document.querySelector('#email-configuration-form');if(!emailSettings)throw Error('Email configuration modal did not open');
       emailSettings.elements.smtpHost.value='smtp.example.com';emailSettings.elements.smtpPort.value='587';emailSettings.elements.security.value='starttls';emailSettings.elements.smtpUser.value='sender@example.com';emailSettings.elements.password.value='app-password';emailSettings.elements.senderName.value='TaxGuard';emailSettings.elements.senderEmail.value='sender@example.com';emailSettings.elements.recipients.value='recipient@example.com';emailSettings.requestSubmit();await new Promise(r=>setTimeout(r,250));
       const savedEmailSettings=window.taxguardDB.getEmailSettings();if(savedEmailSettings.smtpHost!=='smtp.example.com'||!savedEmailSettings.passwordConfigured)throw Error('Protected email settings did not persist');
+      document.querySelector('#run-email-reminders').click();for(let attempt=0;attempt<20&&!document.querySelector('.reminder-check-dialog[open]');attempt++)await new Promise(r=>setTimeout(r,50));
+      const reminderDialog=document.querySelector('.reminder-check-dialog[open]');if(!reminderDialog||!reminderDialog.querySelector('#send-selected-reminders'))throw Error('Reminder selection popup did not open');reminderDialog.querySelector('#cancel-reminder-check').click();await new Promise(r=>setTimeout(r,200));
+      const sendingModal=showEmailSendingModal('Sending test email','Smoke test only');if(!document.querySelector('.email-sending-dialog[open]'))throw Error('Email sending modal did not open');sendingModal.close();await new Promise(r=>setTimeout(r,200));
       const companyInput=document.querySelector('#company-name-input');
       companyInput.value='Smoke Test Firm';companyInput.dispatchEvent(new Event('input',{bubbles:true}));
       const descriptionInput=document.querySelector('#company-description-input');descriptionInput.value='Smoke test description';descriptionInput.dispatchEvent(new Event('input',{bubbles:true}));

@@ -40,7 +40,7 @@ test('Client directory search, tax and business filters combine with alphabetica
   const context=vm.createContext({});
   vm.runInContext(code,context);
   const clients=[
-    {name:'Zeta Stores',tin:'111',tax:'VAT',type:'Corporation'},
+    {name:'Zeta Stores',tin:'111',email:'accounts@zeta.example',tax:'VAT',type:'Corporation'},
     {name:'Alpha Shop',tin:'222',tax:'NVAT',type:'Sole proprietorship'},
     {name:'Beta Stores',tin:'333',tax:'VAT',type:'Corporation'}
   ];
@@ -48,6 +48,7 @@ test('Client directory search, tax and business filters combine with alphabetica
   assert.deepEqual(names('','all','all','az'),['Alpha Shop','Beta Stores','Zeta Stores']);
   assert.deepEqual(names('stores','VAT','Corporation','za'),['Zeta Stores','Beta Stores']);
   assert.deepEqual(names('333','VAT','all','az'),['Beta Stores']);
+  assert.deepEqual(names('accounts@zeta.example','VAT','all','az'),['Zeta Stores']);
   assert.deepEqual(names('','NVAT','Corporation','az'),[]);
 });
 test('Risk radar separates overdue, today, three-day, and seven-day obligations',()=>{
@@ -160,9 +161,11 @@ test('Selective Excel workbook round-trips all chosen data categories',async()=>
   const payload=await excelTransfer.readWorkbook(base64);
   assert.deepEqual(Object.keys(payload.sections),selected);
   assert.equal(payload.sections.clients[0].name,'Test client');
+  assert.equal(payload.sections.clients[0].email,'client@example.com');
   assert.equal(payload.sections.filings['1:2026:2550-Q:Q1'].reference,'EXCEL');
   dataTransfer.importData(target,payload,selected,target.revision());
   assert.equal(target.load().clients.length,1);
+  assert.equal(target.load().clients[0].email,'client@example.com');
   assert.equal(target.load().filings['1:2026:2550-Q:Q1'].reference,'EXCEL');
   assert.equal(target.listClientDocuments(1).length,0);
   source.close();target.close();
@@ -252,7 +255,7 @@ test('Newer and corrupted databases or backups are rejected safely',()=>{
 });
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'taxguard-db-test-'));return {dir,file:path.join(dir,'taxguard.db')}}
 function setupAdmin(store,company='EOO Tax & Accounting'){return store.setupAdministrator({company_name:company,username:'admin',password:'taxguard2026'})}
-const client={id:1,name:'Test client',tin:'123-456-789-000',type:'Corporation',tax:'VAT',status:'Active',start:'2025-01-01',remarks:'Test',forms:['2550-Q']};
+const client={id:1,name:'Test client',tin:'123-456-789-000',email:'client@example.com',type:'Corporation',tax:'VAT',status:'Active',start:'2025-01-01',remarks:'Test',forms:['2550-Q']};
 test('Task assignments persist, validate employees, support reassignment, and preserve revision safety',()=>{
   const {file}=fixture();let store=new Store(file,root);
   store.setupAdministrator({company_name:'Task Firm',username:'owner',password:'secure123'});
@@ -295,23 +298,34 @@ test('Startup repairs missing versioned runtime tables even when user_version is
 test('Email reminder settings, candidates, templates, and duplicate-safe logs persist',()=>{
   const {file}=fixture();let store=new Store(file,root);
   store.setupAdministrator({company_name:'Reminder Firm',username:'owner',password:'secure123'});
+  assert.equal(store.getEmailSettings().senderName,'Reminder Firm');
   store.saveUser({username:'associate',company_name:'Reminder Firm',role:'Tax Associate',password:'secure123'});
   store.saveState({clients:[client],filings:{}});
   const associate=store.getTaskUsers().find(user=>user.username==='associate'),key='1:2026:2550-Q:Q1';
   store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'Urgent',internalDueDate:'2026-04-20',notes:'Reminder test'},store.revision(),'owner');
-  const saved=store.saveEmailSettings({enabled:true,smtpHost:'smtp.example.com',smtpPort:587,security:'starttls',smtpUser:'sender@example.com',senderName:'TaxGuard',senderEmail:'sender@example.com',recipients:'one@example.com, two@example.com',thresholds:[7,3,0,-1],subjectTemplate:'{form_code}: {client_name}',bodyTemplate:'Due {due_date} · {assigned_employee}'},'protected-cipher');
-  assert.equal(saved.passwordConfigured,true);assert.equal(saved.recipients,'one@example.com, two@example.com');assert.equal(Object.hasOwn(saved,'passwordCipher'),false);
-  assert.equal(store.getReminderCandidates()[0].obligationKey,key);assert.equal(store.getReminderCandidates()[0].dueDate,'2026-04-20');
+  const saved=store.saveEmailSettings({enabled:true,smtpHost:'smtp.example.com',smtpPort:587,security:'starttls',smtpUser:'sender@example.com',senderName:'TaxGuard',senderEmail:'sender@example.com',recipientMode:'both',recipients:'one@example.com, two@example.com',thresholds:[7,3,0,-1],subjectTemplate:'{form_code}: {client_name}',bodyTemplate:'Due {due_date} · {assigned_employee}'},'protected-cipher');
+  assert.equal(saved.passwordConfigured,true);assert.equal(saved.recipientMode,'both');assert.equal(saved.recipients,'one@example.com, two@example.com');assert.equal(Object.hasOwn(saved,'passwordCipher'),false);
+  assert.equal(store.getReminderCandidates()[0].obligationKey,key);assert.equal(store.getReminderCandidates()[0].clientEmail,'client@example.com');assert.equal(store.getReminderCandidates()[0].dueDate,'2026-04-20');
   assert.equal(store.emailReminderWasSent(key,3,'one@example.com'),false);
   store.recordEmailReminder({obligationKey:key,threshold:3,recipient:'one@example.com',status:'sent',subject:'Reminder'});
   assert.equal(store.emailReminderWasSent(key,3,'one@example.com'),true);assert.equal(store.getEmailReminderLogs()[0].status,'sent');
   assert.throws(()=>store.saveEmailSettings({...saved,recipients:'not-an-email'},undefined),/valid recipient/);
+  assert.doesNotThrow(()=>store.saveEmailSettings({...saved,recipientMode:'client',recipients:''},undefined));
   store.close();store=new Store(file,root);assert.equal(store.getEmailSettings().subjectTemplate,'{form_code}: {client_name}');assert.equal(store.getEmailPasswordCipher(),'protected-cipher');store.close();
 });
 test('Admin settings include protected SMTP configuration, editable reminder templates, previews, and delivery history',()=>{
   const ui=fs.readFileSync(path.join(root,'database-ui.js'),'utf8'),main=fs.readFileSync(path.join(root,'desktop/main.cjs'),'utf8'),preload=fs.readFileSync(path.join(root,'desktop/preload.cjs'),'utf8');
   for(const text of ['Email &amp; deadline reminders','SMTP server','App password','Email subject','Email message','Live preview','Send test email','Run reminder check now','Recent reminder delivery'])assert.equal(ui.includes(text),true,text);
-  assert.equal(main.includes('safeStorage.encryptString'),true);assert.equal(main.includes('setInterval(()=>processEmailReminders()'),true);assert.equal(preload.includes('sendTestEmail'),true);
+  assert.equal(main.includes('safeStorage.encryptString'),true);assert.equal(main.includes('setInterval(()=>processEmailReminders()'),true);assert.equal(preload.includes('sendTestEmail'),true);assert.equal(preload.includes('previewEmailReminders'),true);
+  for(const text of ['email-settings-summary','Edit email configuration','Edit reminder content','Protected password saved','Last updated','Each active client email','Internal recipients only','Client email and internal recipients'])assert.equal(ui.includes(text),true,text);
+  for(const text of ['email-sender-preview','Email sender preview','circular inbox avatar'])assert.equal(ui.includes(text),true,text);
+  for(const text of ['function openReminderCheckDialog()','Available reminder emails','Select all','Clear all','Send selected reminders'])assert.equal(ui.includes(text),true,text);
+  for(const text of ['function showEmailSendingModal(','Sending test email','Sending reminder emails','Please keep TaxGuard open until this finishes.'])assert.equal(ui.includes(text),true,text);
+  assert.equal(main.includes('const buildReminderPlan='),true);assert.equal(main.includes("ipcMain.handle('email:preview'"),true);
+  assert.equal(main.includes('cid:taxguard-company-logo'),true);assert.equal(main.includes('brandedEmail(settings,text)'),true);
+  assert.equal(fs.readFileSync(path.join(root,'app.js'),'utf8').includes('name="email" type="email"'),true);
+  assert.equal(ui.includes('function openEmailConfigurationDialog()'),true);assert.equal(ui.includes('function openReminderContentDialog()'),true);
+  assert.equal(fs.readFileSync(path.join(root,'style.css'),'utf8').includes('.email-log .table-scroll{height:278px;min-height:278px;max-height:278px;overflow-y:auto}'),true);
 });
 test('Server sessions are scoped, hashed, sliding, revocable, and require an active account',()=>{
   const store=new Store(fixture().file,root);setupAdmin(store);
@@ -358,6 +372,13 @@ test('Audit log records successful changes without passwords or document content
     assert.equal(JSON.stringify(rows).includes('never-log-this'),false);assert.equal(JSON.stringify(rows).includes('SECRET'),false);
     assert.equal(store.getAuditLogs({action:'save'}).length,1);
   }finally{store.close();}
+});
+test('Audit log UI omits the internal change-summary column and paginates five fixed-height rows',()=>{
+  const ui=fs.readFileSync(path.join(root,'database-ui.js'),'utf8'),css=fs.readFileSync(path.join(root,'style.css'),'utf8');
+  assert.equal(ui.includes('<th>Change summary</th>'),false);
+  assert.equal(ui.includes('colspan="4" class="empty">No audit entries match these filters.'),true);
+  for(const text of ['const auditPageSize=5','id="audit-previous-page"','id="audit-next-page"','Page ${auditPage} of ${pages}'])assert.equal(ui.includes(text),true,text);
+  assert.equal(css.includes('.audit-log-table{height:326px;min-height:326px;max-height:326px'),true);
 });
 test('Years outside the old range save, reopen, and retain deadline edits',()=>{
   const {file}=fixture();let s=new Store(file,root);
@@ -781,7 +802,7 @@ test('Avatar initials resolve dynamically from username and firm (e.g. FeviRuth 
 test('Release package excludes live data, samples, tests, and development artifacts',()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const packaged=new Set(manifest.build.files);
-  assert.equal(manifest.version,'0.9.6');
+  assert.equal(manifest.version,'0.9.7');
   assert.equal(packaged.has('database/schema.sql'),true);
   assert.equal(packaged.has('database/default-forms.json'),true);
   assert.equal(packaged.has('database/**/*'),false);
