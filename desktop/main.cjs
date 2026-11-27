@@ -106,6 +106,9 @@ else app.whenReady().then(async()=>{
       else if(action==='users:delete')value=db.deleteUser(data?.id);
       else if(action==='tasks:save')value=db.saveTaskAssignment(data,revision,session.username);
       else if(action==='tasks:delete')value=db.deleteTaskAssignment(data?.obligationKey,revision);
+      else if(action==='filings:history')value=db.getFilingReversals(data?.obligationKey);
+      else if(action==='filings:reopen')value=db.reopenFiling(data,revision,session.username);
+      else if(action==='allocation:history')value=db.getAllocationReviewHistory(data?.clientId,data?.taxYear);
       else if(action==='email:settings:get')value=db.getEmailSettings();
       else if(action==='email:logs')value=db.getEmailReminderLogs(data?.limit);
       else if(action==='company:get')value=db.getCompanyName();
@@ -129,7 +132,7 @@ else app.whenReady().then(async()=>{
       else if(action==='audit:list')value=db.getAuditLogs(data);
       else if(action==='save'||action==='forms'){
         if(!Number.isSafeInteger(revision))throw Error('Reload TaxGuard before saving.');
-        value=action==='save'?db.saveState(data,revision):db.saveForms(data,revision);
+        value=action==='save'?db.saveState(data,revision,session.username):db.saveForms(data,revision);
       }
       else throw Error('Unsupported database operation.');
       db.recordAudit(session,action,data,auditBefore);

@@ -37,9 +37,18 @@ module.exports=async function(win,root){
     if(!remove)throw Error('Selected form pill missing');
     remove.click();
     if(f.querySelector('[value="1601-C"]').checked)throw Error('Pill removal did not update selection');
+    document.querySelector('#confirm-allocation-review').click();
+    const reviewDialog=document.querySelector('#modal');
+    if(!reviewDialog?.classList.contains('allocation-review-dialog'))throw Error('Allocation review confirmation did not open');
+    reviewDialog.querySelector('[name="reference"]').value='SMOKE-COR-2026';
+    reviewDialog.querySelector('[name="notes"]').value='Special cases checked against the registration certificate.';
+    reviewDialog.querySelector('#allocation-confirmation-form').requestSubmit();
+    for(let attempt=0;attempt<20&&document.querySelector('#allocation-review-status')?.textContent!=='Reviewed';attempt++)await new Promise(r=>setTimeout(r,50));
+    if(document.querySelector('#allocation-review-status').textContent!=='Reviewed')throw Error('Allocation review was not confirmed');
     f.requestSubmit();await new Promise(r=>setTimeout(r,240));
     const c=state.clients[0];
     if(!c)throw Error('Client not saved');
+    if(c.yearProfiles?.[2026]?.allocationReviewStatus!=='reviewed'||c.yearProfiles[2026].allocationRegistrationReference!=='SMOKE-COR-2026')throw Error('Allocation review evidence did not persist');
     if(obligations().filter(o=>o.f.id==='0619-E').length!==8)throw Error('Wrong withholding periods');
     if(!getClientsReportData().rows[0][7].includes('1701A'))throw Error('Report uses old forms');
     go('dashboard');

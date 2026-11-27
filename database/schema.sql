@@ -100,6 +100,38 @@ CREATE INDEX IF NOT EXISTS idx_deadlines_year ON deadlines(tax_year);
 CREATE INDEX IF NOT EXISTS idx_filings_client ON filings(client_id);
 CREATE INDEX IF NOT EXISTS idx_filings_status ON filings(status);
 
+CREATE TABLE IF NOT EXISTS filing_reversals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  obligation_key TEXT NOT NULL,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  form_code TEXT NOT NULL,
+  tax_year INTEGER NOT NULL,
+  period TEXT NOT NULL,
+  filing_date TEXT NOT NULL,
+  reference_number TEXT NOT NULL DEFAULT '',
+  remarks TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  reversed_by TEXT NOT NULL,
+  reversed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_filing_reversals_key ON filing_reversals(obligation_key, reversed_at DESC);
+
+CREATE TABLE IF NOT EXISTS allocation_review_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  tax_year INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  reviewed_at TEXT NOT NULL,
+  registration_reference TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  issues_json TEXT NOT NULL DEFAULT '[]',
+  forms_json TEXT NOT NULL DEFAULT '[]',
+  profile_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_allocation_review_client_year ON allocation_review_history(client_id, tax_year, id DESC);
+
 CREATE TABLE IF NOT EXISTS auth_sessions (
   token_hash TEXT PRIMARY KEY,
   username TEXT NOT NULL,

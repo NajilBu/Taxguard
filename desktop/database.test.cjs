@@ -7,6 +7,7 @@ const crypto=require('node:crypto');
 const {Store,scheduleDate,CURRENT_SCHEMA_VERSION,safeErrorMessage,fileSignatureMatches}=require('./database.cjs');
 const dataTransfer=require('./data-transfer.cjs');
 const {seedSamples}=require('./seed.cjs');
+const allocation=require('../form-allocation.js');
 const root=path.join(__dirname,'..');
 test('Compliance statuses agree across clients and filings at the due-date boundary',()=>{
   const vm=require('node:vm');
@@ -285,14 +286,68 @@ test('Task assignment UI exposes workload, My Tasks, assignment filters, and fil
   assert.match(app,/const finish=result=>\{[^}]*closeModal\(dialog\)/);
   assert.equal(app.includes("save();dismissWorkspaceDialog(dialog)"),false);
 });
+test('Administrator filing reversal archives evidence while preserving documents and task assignments',()=>{
+  const {file}=fixture();let store=new Store(file,root);setupAdmin(store);
+  store.saveUser({username:'associate',company_name:'EOO Tax & Accounting',role:'Tax Associate',password:'secure123'});
+  const key='1:2026:2550-Q:Q1';
+  store.saveState({clients:[client],filings:{[key]:{date:'2026-04-20',reference:'FILED-001',remarks:'Original filing'}}});
+  const associate=store.getTaskUsers().find(user=>user.username==='associate');
+  store.saveTaskAssignment({obligationKey:key,assignedUserId:associate.id,priority:'High',internalDueDate:'2026-04-20',notes:'Preserve this task.'},store.revision(),'admin');
+  store.db.prepare("INSERT INTO client_documents(client_id,filing_key,filename,mime_type,content_base64) VALUES(1,?,'proof.pdf','application/pdf','JVBERi0xLjQ=')").run(key);
+  const before=store.revision(),result=store.reopenFiling({obligationKey:key,reason:'Recorded against the wrong confirmation number.'},before,'admin');
+  assert.equal(result.revision,before+1);assert.equal(result.filings[key],undefined);
+  assert.equal(result.history[0].referenceNumber,'FILED-001');assert.equal(result.history[0].reversedBy,'admin');assert.match(result.history[0].reason,/wrong confirmation/);
+  assert.equal(store.listClientDocuments(1)[0].filing_key,key);assert.equal(store.getTaskAssignments()[0].obligationKey,key);
+  assert.throws(()=>store.reopenFiling({obligationKey:key,reason:'Trying the same reversal again.'},result.revision,'admin'),/already unfiled/);
+  const session={username:'admin',role:'Admin'};store.recordAudit(session,'filings:reopen',{obligationKey:key,reason:'Recorded against the wrong confirmation number.'});
+  const audit=store.getAuditLogs({action:'filings:reopen'})[0];assert.equal(audit.entity_id,key);assert.match(audit.summary.reason,/wrong confirmation/);
+  const reopened=store.load();store.saveState({clients:reopened.clients,filings:{[key]:{date:'2026-04-21',reference:'FILED-002',remarks:'Corrected'}}},reopened.revision);
+  assert.equal(store.load().filings[key].reference,'FILED-002');assert.equal(store.getFilingReversals(key).length,1);
+  store.close();
+});
+test('Filing reversal UI requires an administrator reason and exposes retained history',()=>{
+  const app=fs.readFileSync(path.join(root,'app.js'),'utf8'),style=fs.readFileSync(path.join(root,'style.css'),'utf8');
+  for(const text of ['Mark as unfiled','Reason for reversal','Previous filing reversals','database.reopenFiling','databaseRevision=result.revision','state.filings=result.filings'])assert.equal(app.includes(text),true,text);
+  assert.equal(app.includes("o.filing&&isAdministrator()&&database?.reopenFiling"),true);
+  assert.equal(style.includes('.filing-reversal-history'),true);assert.equal(style.includes('.filing-reversal-warning'),true);
+});
+test('Allocation reviews require an administrator, survive unrelated edits, invalidate changed forms, and retain history',()=>{
+  const {file}=fixture();const store=new Store(file,root);setupAdmin(store);
+  store.saveUser({username:'staff',company_name:'EOO Tax & Accounting',role:'Staff',password:'staff123'});
+  const baseProfile={type:'Corporation',tax:'VAT',calendar:'calendar',income:'regular',percentage:'no',compensation:'no',expanded:'no',forms:['2550-Q'],periods:{}};
+  const reviewed={...baseProfile,allocationReviewStatus:'reviewed',allocationReviewedBy:'admin',allocationReviewedAt:'2026-11-20T01:00:00.000Z',allocationRegistrationReference:'COR-2026-001',allocationReviewNotes:'Registration and assigned forms verified.',allocationReviewIssues:[],allocationReviewFingerprint:allocation.reviewFingerprint(baseProfile)};
+  const reviewedClient={...client,yearProfiles:{2026:reviewed}};
+  store.saveState({clients:[reviewedClient],filings:{}},store.revision(),'admin');
+  assert.equal(store.getAllocationReviewHistory(1,2026).length,1);assert.equal(store.getAllocationReviewHistory(1,2026)[0].reviewer,'admin');
+  assert.equal(store.getAuditLogs({action:'allocation:review'})[0].entity_id,'1:2026');
+  let loaded=store.load();loaded.clients[0].remarks='Staff updated a general note.';store.saveState(loaded,loaded.revision,'staff');
+  assert.equal(store.getAllocationReviewHistory(1,2026).length,1);
+  loaded=store.load();const changed={...loaded.clients[0].yearProfiles[2026],forms:['2550-Q','1702-Q']};loaded.clients[0].yearProfiles[2026]=changed;
+  assert.throws(()=>store.saveState(loaded,loaded.revision,'staff'),/Confirm the allocation review again/);
+  changed.allocationReviewFingerprint=allocation.reviewFingerprint(changed);changed.allocationReviewedAt='2026-11-20T02:00:00.000Z';
+  assert.throws(()=>store.saveState(loaded,loaded.revision,'staff'),/Administrator access is required/);
+  loaded=store.load();loaded.clients[0].yearProfiles[2026]={...changed,allocationReviewStatus:'needs-review'};
+  for(const field of ['allocationReviewedBy','allocationReviewedAt','allocationRegistrationReference','allocationReviewNotes','allocationReviewIssues','allocationReviewFingerprint'])delete loaded.clients[0].yearProfiles[2026][field];
+  store.saveState(loaded,loaded.revision,'staff');assert.equal(store.load().clients[0].yearProfiles[2026].allocationReviewStatus,'needs-review');
+  loaded=store.load();const finalProfile=loaded.clients[0].yearProfiles[2026],finalReview={...finalProfile,allocationReviewStatus:'reviewed',allocationReviewedBy:'admin',allocationReviewedAt:'2026-11-20T03:00:00.000Z',allocationRegistrationReference:'COR-2026-002',allocationReviewNotes:'Updated corporate forms verified.',allocationReviewIssues:[],allocationReviewFingerprint:allocation.reviewFingerprint(finalProfile)};loaded.clients[0].yearProfiles[2026]=finalReview;
+  store.saveState(loaded,loaded.revision,'admin');assert.equal(store.getAllocationReviewHistory(1,2026).length,2);
+  store.close();
+});
+test('Allocation review UI shows status, special-case confirmation, reviewer evidence, and history',()=>{
+  const app=fs.readFileSync(path.join(root,'app.js'),'utf8'),style=fs.readFileSync(path.join(root,'style.css'),'utf8');
+  for(const text of ['FORM ALLOCATION REVIEW','Confirm form allocation','Registration / COR reference','Special cases requiring manual verification','allocationReviewFingerprint','getAllocationReviewHistory'])assert.equal(app.includes(text),true,text);
+  assert.equal(style.includes('.allocation-approval-card'),true);assert.equal(style.includes('.allocation-client-review'),true);
+});
 test('Startup repairs missing versioned runtime tables even when user_version is current',()=>{
   const {file}=fixture();let store=new Store(file,root);
-  store.db.exec('DROP TABLE auth_sessions; DROP TABLE audit_log; DROP TABLE task_assignments;');
+  store.db.exec('DROP TABLE auth_sessions; DROP TABLE audit_log; DROP TABLE task_assignments; DROP TABLE filing_reversals; DROP TABLE allocation_review_history;');
   assert.equal(store.db.prepare('PRAGMA user_version').get().user_version,CURRENT_SCHEMA_VERSION);
   store.close();store=new Store(file,root);
   assert.doesNotThrow(()=>store.revokeSessions('electron'));
   assert.doesNotThrow(()=>store.getAuditLogs({}));
   assert.deepEqual(store.getTaskAssignments(),[]);
+  assert.deepEqual(store.getFilingReversals('1:2026:2550-Q:Q1'),[]);
+  assert.deepEqual(store.getAllocationReviewHistory(1,2026),[]);
   store.close();
 });
 test('Email reminder settings, candidates, templates, and duplicate-safe logs persist',()=>{
@@ -356,7 +411,7 @@ test('Staff sessions can work with records but cannot perform administrator oper
     assert.equal(store.authorizeSession(token,'browser','save').role,'Staff');
     assert.equal(store.authorizeSession(token,'browser','data:export').role,'Staff');
     assert.equal(store.authorizeSession(token,'browser','backup:save').role,'Staff');
-    for(const action of ['users:list','users:save','company:profile:save','forms','data:import','clients:fields:save','calendar:save','backup:restore','audit:list']){
+    for(const action of ['users:list','users:save','company:profile:save','forms','filings:reopen','data:import','clients:fields:save','calendar:save','backup:restore','audit:list']){
       assert.throws(()=>store.authorizeSession(token,'browser',action),/Administrator access is required/,action);
     }
   }finally{store.close();}

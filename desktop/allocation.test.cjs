@@ -62,6 +62,16 @@ test('Suggestions distinguish 8% elections, VAT, unknown NVAT, mixed income and 
   assert.deepEqual(allocation.suggest(profile,2017,catalog).suggestions,[]);
   assert(!codes({...profile,income:'itemized'}).includes('0605'));
 });
+test('Allocation review fingerprints are stable and special cases are explicitly flagged',()=>{
+  const first={...profile,forms:['1701A','1701-Q'],periods:{'1701-Q':['Q2','Q1']}},second={...profile,forms:['1701-Q','1701A'],periods:{'1701-Q':['Q1','Q2']}};
+  assert.equal(allocation.reviewFingerprint(first),allocation.reviewFingerprint(second));
+  const mixed=allocation.suggest({...profile,income:'mixedEight'},2026,catalog);
+  assert.equal(mixed.requiresManualReview,true);assert.ok(mixed.issues.some(item=>item.code==='mixed-income'));
+  const conflict=allocation.suggest({...profile,tax:'VAT',income:'eight'},2026,catalog);
+  assert.equal(conflict.blocked,true);assert.ok(conflict.issues.some(item=>item.code==='eight-percent-conflict'&&item.severity==='blocked'));
+  const fiscal=allocation.suggest({...profile,calendar:'fiscal'},2026,catalog);
+  assert.equal(fiscal.requiresManualReview,true);assert.equal(fiscal.suggestions.length,0);
+});
 test('Year profiles survive reopen, preserve legacy years and reject removal of recorded filings atomically',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'taxguard-allocation-'));
   const filename=path.join(dir,'test.db');

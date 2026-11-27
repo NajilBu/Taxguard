@@ -245,7 +245,7 @@ document.addEventListener('click',event=>{
 });
 function render(){ensureAutomaticYear();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.page===page));const breadcrumb=document.querySelector('.breadcrumb');breadcrumb.innerHTML=page==='pullout'?'Workspace <span>/</span> <button type="button" class="breadcrumb-link" id="breadcrumb-clients">Client directory</button> <span>/</span> <b id="crumb">PULLOUT</b>':`Workspace <span>/</span> <b id="crumb">${{dashboard:'Overview',clients:'Client directory',tracker:'Compliance tracker',deadlines:'Deadline reference',settings:'Settings'}[page]}</b>`;breadcrumb.querySelector('#breadcrumb-clients')?.addEventListener('click',()=>go('clients'));document.querySelector('#content').innerHTML=({dashboard:dashboard,clients:clients,pullout:pulloutPage,tracker:tracker,deadlines:deadlines,settings:settings}[page])();document.querySelector('#year')?.addEventListener('change',e=>{const next=Number(e.target.value);if(!e.target.validity.valid||!Number.isInteger(next)){e.target.value=year;return;}year=next;trackerPage=1;render()});bind()}
 function dashboard(){const obs=obligations(),done=obs.filter(o=>o.filing).length,over=obs.filter(o=>!o.filing&&o.due<today).length,active=state.clients.filter(c=>c.start<=`${year}-12-31`),complete=active.filter(c=>status(c,obs)==='Complete').length,pct=Math.round(done/Math.max(obs.length,1)*100);let recent=obs.filter(o=>o.filing).sort((a,b)=>b.filing.date.localeCompare(a.filing.date)).slice(0,5);return heading('A clear view of your compliance.',`Track obligations, keep deadlines in sight, and move every client forward.`,`<button class="btn primary" data-go="tracker">↗ Open tracker</button>`)+`<div class="stats">${[[active.length,'Clients in this year','♙','Across your client portfolio'],[done,'Filings completed','✓',`${pct}% of ${obs.length} obligations`],[obs.length-done,'Awaiting filing','◷','Applicable obligations remaining'],[over,'Overdue obligations','!',`As of ${new Date(today+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`]].map((s,i)=>`<div class="stat"><div class="stat-top">${s[1]}<span class="stat-icon">${s[2]}</span></div><strong>${s[0]}</strong><small class="${i===1?'green':''}">${s[3]}</small></div>`).join('')}</div><div class="grid"><div class="panel"><div class="panel-head"><div><h2>Filing progress by form</h2><p>Completed obligations for ${year}</p></div><span class="subtle">${year} TAX YEAR</span></div><div class="panel-body">${forms.slice(0,4).map(f=>{let a=obs.filter(o=>o.f.id===f.id),n=a.filter(o=>o.filing).length;return `<div class="progress-row"><div class="progress-label"><span>${f.id}<small>${f.name.split(' · ')[0]}</small></span><span>${n} <span class="subtle">/ ${a.length}</span></span></div><div class="track"><div class="fill" style="width:${100*n/Math.max(a.length,1)}%"></div></div></div>`}).join('')}</div></div><div class="panel"><div class="panel-head"><div><h2>Portfolio completion</h2><p>Every applicable period counts</p></div></div><div class="panel-body"><div class="donut-wrap"><div class="donut" style="background:conic-gradient(#4b84e5 ${pct}%,#edf1f6 0)"><div class="donut-inner"><strong>${pct}%</strong><small>FILINGS COMPLETE</small></div></div><div class="legend"><div><i style="background:#4b84e5"></i>Filed<b>${done}</b></div><div><i style="background:#e0e6ef"></i>Remaining<b>${obs.length-done}</b></div></div></div><div class="banner">${['Complete','Pending','Incomplete','N/A'].map(label=>`${badge(label)} ${active.filter(c=>status(c,obs)===label).length}`).join(' · ')}<br>${complete} of ${active.length} clients have completed every obligation for ${year}.</div></div></div></div>${clientTrendChart()}${riskRadar(obs)}<div class="panel"><div class="panel-head"><div><h2>Recent filings</h2><p>The latest recorded submissions in your workspace</p></div><button class="link" data-go="tracker">View all filings →</button></div><div class="table-scroll"><table><thead><tr><th>Client</th><th>BIR form</th><th>Period</th><th>Filed on</th><th>Status</th></tr></thead><tbody>${recent.map(o=>`<tr class="recent-client-row" data-client="${o.c.id}"><td>${clientCell(o.c)}</td><td>${o.f.id}</td><td>${o.p} ${year}</td><td>${o.filing.date}</td><td>${badge('Complete')}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No filings recorded for this year.</td></tr>'}</tbody></table></div></div>`}
-function clients(){let rows=filteredClientRows(state.clients.filter(c=>c.status!=='Pulled out').map(c=>clientForYear(c)),query,clientTaxFilter,clientBusinessFilter,clientSort);return heading('Client directory','One master record for every client and their filing requirements.','<div class="directory-actions"><button class="btn" data-go="pullout">View PULLOUT</button><button class="btn primary" id="add-client">＋ Add client</button></div>')+`<div class="panel"><div class="toolbar"><div class="search-wrap"><input id="search" placeholder="Search clients or TIN…" aria-label="Search clients" value="${esc(query)}"><button type="button" class="search-clear" id="clear-search">×</button></div><select id="client-tax-filter" aria-label="Filter by tax type"><option value="all">All tax types</option>${['VAT','NVAT'].map(v=>`<option value="${v}" ${clientTaxFilter===v?'selected':''}>${v}</option>`).join('')}</select><select id="client-business-filter" aria-label="Filter by business type"><option value="all">All business types</option>${['Sole proprietorship','Partnership','Corporation'].map(v=>`<option value="${v}" ${clientBusinessFilter===v?'selected':''}>${v}</option>`).join('')}</select><select id="client-sort" aria-label="Sort clients alphabetically"><option value="az" ${clientSort==='az'?'selected':''}>Name A–Z</option><option value="za" ${clientSort==='za'?'selected':''}>Name Z–A</option></select><span class="subtle">${rows.length} CLIENTS</span></div><div class="table-scroll"><table><thead><tr><th>Client / business type</th><th>TIN</th><th>Tax type</th><th>Status</th><th>Start of filing</th><th>Required forms (${year})</th>${customClientFields.map(field=>`<th>${esc(field)}</th>`).join('')}</tr></thead><tbody>${rows.map(c=>`<tr class="client-row" data-client="${c.id}"><td>${clientCell(c)}</td><td>${esc(c.tin)}</td><td>${esc(c.tax)}</td><td>${badge(c.status)}</td><td>${esc(c.start)}</td><td>${c.forms.map(esc).join(', ')}${c.inheritedFrom?`<small style="display:block">Carried from ${c.inheritedFrom}</small>`:''}${c.reviewReason?`<small style="display:block;color:#956000">Review required: ${esc(c.reviewReason)}</small>`:''}</td>${customClientFields.map(field=>`<td>${esc(c.customFields?.[field]||'—')}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="${6+customClientFields.length}" class="empty">No matching clients.</td></tr>'}</tbody></table></div><div class="summary-line">Sample identities and placeholder TINs · Client requirements generate period-specific obligations.</div></div>`}
+function clients(){let rows=filteredClientRows(state.clients.filter(c=>c.status!=='Pulled out').map(c=>clientForYear(c)),query,clientTaxFilter,clientBusinessFilter,clientSort);return heading('Client directory','One master record for every client and their filing requirements.','<div class="directory-actions"><button class="btn" data-go="pullout">View PULLOUT</button><button class="btn primary" id="add-client">＋ Add client</button></div>')+`<div class="panel"><div class="toolbar"><div class="search-wrap"><input id="search" placeholder="Search clients or TIN…" aria-label="Search clients" value="${esc(query)}"><button type="button" class="search-clear" id="clear-search">×</button></div><select id="client-tax-filter" aria-label="Filter by tax type"><option value="all">All tax types</option>${['VAT','NVAT'].map(v=>`<option value="${v}" ${clientTaxFilter===v?'selected':''}>${v}</option>`).join('')}</select><select id="client-business-filter" aria-label="Filter by business type"><option value="all">All business types</option>${['Sole proprietorship','Partnership','Corporation'].map(v=>`<option value="${v}" ${clientBusinessFilter===v?'selected':''}>${v}</option>`).join('')}</select><select id="client-sort" aria-label="Sort clients alphabetically"><option value="az" ${clientSort==='az'?'selected':''}>Name A–Z</option><option value="za" ${clientSort==='za'?'selected':''}>Name Z–A</option></select><span class="subtle">${rows.length} CLIENTS</span></div><div class="table-scroll"><table><thead><tr><th>Client / business type</th><th>TIN</th><th>Tax type</th><th>Status</th><th>Start of filing</th><th>Required forms (${year})</th>${customClientFields.map(field=>`<th>${esc(field)}</th>`).join('')}</tr></thead><tbody>${rows.map(c=>`<tr class="client-row" data-client="${c.id}"><td>${clientCell(c)}</td><td>${esc(c.tin)}</td><td>${esc(c.tax)}</td><td>${badge(c.status)}</td><td>${esc(c.start)}</td><td>${c.forms.map(esc).join(', ')}${c.inheritedFrom?`<small style="display:block">Carried from ${c.inheritedFrom}</small>`:''}${c.reviewReason?`<small style="display:block;color:#956000">Review required: ${esc(c.reviewReason)}</small>`:''}<small class="allocation-directory-status ${c.allocationReviewStatus==='reviewed'?'reviewed':'needs-review'}">${c.allocationReviewStatus==='reviewed'?`Allocation reviewed by ${esc(c.allocationReviewedBy)}`:'Allocation needs review'}</small></td>${customClientFields.map(field=>`<td>${esc(c.customFields?.[field]||'—')}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="${6+customClientFields.length}" class="empty">No matching clients.</td></tr>'}</tbody></table></div><div class="summary-line">Sample identities and placeholder TINs · Client requirements generate period-specific obligations.</div></div>`}
 function tracker(){let obs=obligations().filter(o=>(!focusedObligationKey||o.key===focusedObligationKey)&&(o.c.name+' '+o.f.id).toLowerCase().includes(query.toLowerCase())&&(filter==='filed'?!!o.filing:filter==='overdue'?!o.filing&&o.due<today:!o.filing)&&(periodFilter==='all'||o.p===periodFilter)).sort((a,b)=>a.due.localeCompare(b.due)||a.c.name.localeCompare(b.c.name)||a.f.id.localeCompare(b.f.id));const totalPages=Math.max(1,Math.ceil(obs.length/pageSize));trackerPage=Math.min(trackerPage,totalPages);const start=(trackerPage-1)*pageSize;const visible=obs.slice(start,start+pageSize);return heading('Compliance tracker','Track each client, form, and filing period. Record a submission to update progress.')+(focusedObligationKey?'<div class="focused-obligation-bar">Showing one filing <button type="button" class="link" id="clear-focused-obligation">Show all filings</button></div>':'')+`<div class="panel"><div class="toolbar"><div class="search-wrap"><input id="search" placeholder="Search client or form…" aria-label="Search obligations" value="${esc(query)}"><button type="button" class="search-clear" id="clear-search">×</button></div><select id="filter" aria-label="Filing status">${[['unfiled','For filing'],['filed','Filed'],['overdue','Overdue']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select><select id="period-filter" aria-label="Covered period">${['all','Q1','Q2','Q3','Q4','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Annual'].map(p=>`<option value="${p}" ${p===periodFilter?'selected':''}>${p==='all'?'All periods':p}</option>`).join('')}</select></div><div class="table-scroll"><table><thead><tr><th>Client</th><th>Form / period</th><th>Due date</th><th>Filing status</th><th>Client annual status</th></tr></thead><tbody>${visible.map(o=>`<tr class="tracker-row" data-file="${o.key}" role="button" tabindex="0"><td>${clientCell(o.c)}</td><td><strong>${o.f.id}</strong><br><span class="period">${esc(filingPeriodLabel(o.f,o.p,year))}</span></td><td style="white-space:nowrap">${o.due}</td><td>${o.filing?badge('Complete')+'<br><span class="period">'+esc(o.filing.date)+'</span>':badge(filingStatus(o))+(o.due<today?'<br><span class="period">Overdue</span>':'')}</td><td>${badge(status(o.c,obligations()))}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">No obligations match these filters.</td></tr>'}</tbody></table></div><div class="pagination"><span>Showing ${obs.length?start+1:0}–${Math.min(start+pageSize,obs.length)} of ${obs.length} records</span><div class="controls"><button class="btn" id="previous-page" ${trackerPage===1?'disabled':''}>Previous</button><span>Page ${trackerPage} of ${totalPages}</span><button class="btn" id="next-page" ${trackerPage===totalPages?'disabled':''}>Next</button></div></div><div class="summary-line">${obs.length} obligations · Non-applicable forms are excluded · Deadlines use configured schedules and calendar adjustments.</div></div>`}
 function deadlines(){return heading('Deadline reference','A shared reference for forms, covered periods, and filing schedules.')+`<div class="panel"><div class="panel-head"><div><h2>Filing schedules</h2><p>Supported forms · Calendar-year assumption</p></div></div><div class="table-scroll"><table><thead><tr><th>BIR form</th><th>Description</th><th>Period covered</th><th>Frequency</th><th>Due dates · ${year}</th></tr></thead><tbody>${forms.map(f=>`<tr><td><strong>${f.id}</strong></td><td>${f.name}</td><td>${f.periods.join(', ')}</td><td>${f.frequency||(f.periods[0]==='Annual'?'Annual':f.id==='1601-C'?'Monthly':'Quarterly')}</td><td>${f.periods.map(p=>`${p}: ${due(f,p,year)}`).join('<br>')}</td></tr>`).join('')}</tbody></table></div></div>${calendarRulesPanel()}`}
 function bind(){document.querySelector('#previous-page')?.addEventListener('click',()=>{trackerPage--;render()});document.querySelector('#next-page')?.addEventListener('click',()=>{trackerPage++;render()});document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));document.querySelector('#add-client')?.addEventListener('click',()=>editClient());document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editClient(+b.dataset.edit));document.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>fileModal(b.dataset.file));document.querySelectorAll('.tracker-row').forEach(r=>r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fileModal(r.dataset.file)}});const s=document.querySelector('#search');document.querySelector('#clear-search')?.addEventListener('click',()=>{query='';render()});if(s)s.oninput=e=>{const pos=e.target.selectionStart;query=e.target.value;trackerPage=1;render();const n=document.querySelector('#search');n.focus();n.setSelectionRange(pos,pos)};document.querySelector('#filter')?.addEventListener('change',e=>{filter=e.target.value;trackerPage=1;render()});document.querySelector('#period-filter')?.addEventListener('change',e=>{periodFilter=e.target.value;trackerPage=1;render()});document.querySelector('#client-tax-filter')?.addEventListener('change',e=>{clientTaxFilter=e.target.value;render()});document.querySelector('#client-business-filter')?.addEventListener('change',e=>{clientBusinessFilter=e.target.value;render()});document.querySelector('#client-sort')?.addEventListener('change',e=>{clientSort=e.target.value;render()})}
@@ -261,6 +261,8 @@ function editClient(id){
   const filed=Object.keys(state.filings).filter(k=>k.startsWith(`${id}:${selectedYear}:`)).map(k=>({code:k.split(':')[2],period:k.split(':')[3]}));
   const locked=new Set(filed.map(f=>f.code));
   let periods=JSON.parse(JSON.stringify(c.periods||{}));
+  let allocationReviewHistory=[];
+  try{if(id&&database?.getAllocationReviewHistory)allocationReviewHistory=database.getAllocationReviewHistory(id,selectedYear)||[];}catch{}
   m.innerHTML=`<h2>${id?'Edit client':'Add a client'}</h2><p>Filing requirements for <strong>${selectedYear}</strong>. Other years keep their existing requirements.</p>
     <form id="client-form"><label>Client name</label><input name="name" required value="${esc(c.name)}">
     <div class="form-grid"><div><label>TIN</label><input name="tin" required placeholder="000-000-000-000" value="${esc(c.tin)}"></div>
@@ -291,6 +293,7 @@ function editClient(id){
     <div class="selected-pills" id="client-form-pills" aria-live="polite"></div>
     <div hidden><div class="client-form-values">${forms.map(f=>`<label><input type="checkbox" name="forms" value="${esc(f.id)}" ${c.forms.includes(f.id)||locked.has(f.id)?'checked':''} ${locked.has(f.id)?'disabled':''}>${esc(f.id)}${locked.has(f.id)?' (filed)':''}</label>`).join('')}</div></div>
     <p>Recurring requirements carry forward automatically into unconfigured future years. Annual elections and exceptions need review.</p>
+    <section class="allocation-approval-card"><div class="allocation-approval-head"><div><small>FORM ALLOCATION REVIEW · ${selectedYear}</small><strong id="allocation-review-status">Needs review</strong><p id="allocation-review-details"></p></div>${isAdministrator()?'<button type="button" class="btn" id="confirm-allocation-review">Confirm review</button>':'<span class="subtle">Administrator confirmation required</span>'}</div><div class="allocation-review-history" id="allocation-review-history">${allocationReviewHistory.slice(0,3).map(item=>`<div><strong>${esc(item.reviewer)}</strong><span>${esc(item.reviewedAt)} · ${esc(item.registrationReference)}</span><small>${esc(item.forms.join(', '))}</small></div>`).join('')}</div></section>
     <label>Remarks</label><input name="remarks" value="${esc(c.remarks||'')}">
     ${customClientFields.map(field=>`<label>${esc(field)}</label><input class="custom-client-field" data-field="${esc(field)}" maxlength="1000" value="${esc(c.customFields?.[field]||'')}">`).join('')}
     <p>Client status is informational; closure does not automatically cancel obligations.</p>
@@ -299,6 +302,7 @@ function editClient(id){
   const form=m.querySelector('#client-form');
   const pickerButton=form.querySelector('#select-client-forms');
   const selectedInputs=()=>[...form.querySelectorAll('[name="forms"]')];
+  let refreshAllocationReview=()=>{};
   const updatePills=()=>{
     const pills=form.querySelector('#client-form-pills');
     pills.replaceChildren();
@@ -319,6 +323,7 @@ function editClient(id){
       pills.append(pill);
     }
     if(!pills.children.length)pills.textContent='No forms selected.';
+    refreshAllocationReview();
   };
   updatePills();
   pickerButton.onclick=()=>{
@@ -355,8 +360,44 @@ function editClient(id){
     const d=new FormData(form);
     return Object.fromEntries(['type','tax','calendar','income','percentage','compensation','expanded'].map(n=>[n,String(d.get(n))]));
   };
+  const draftProfile=()=>{
+    const profile=readProfile(),selected=selectedInputs().filter(input=>input.checked).map(input=>input.value);
+    profile.forms=[...new Set([...selected,...locked])];
+    profile.periods=Object.fromEntries(Object.entries(periods).filter(([code])=>profile.forms.includes(code)));
+    return profile;
+  };
+  const storedReview=c.allocationReviewStatus==='reviewed'?{allocationReviewStatus:'reviewed',allocationReviewedBy:c.allocationReviewedBy,allocationReviewedAt:c.allocationReviewedAt,allocationRegistrationReference:c.allocationRegistrationReference,allocationReviewNotes:c.allocationReviewNotes||'',allocationReviewIssues:c.allocationReviewIssues||[],allocationReviewFingerprint:c.allocationReviewFingerprint}:null;
+  let confirmedAllocationReview=null;
+  const reviewForDraft=()=>{
+    const fingerprint=TaxGuardAllocation.reviewFingerprint(draftProfile());
+    if(confirmedAllocationReview?.allocationReviewFingerprint===fingerprint)return confirmedAllocationReview;
+    if(storedReview?.allocationReviewFingerprint===fingerprint)return storedReview;
+    return null;
+  };
+  refreshAllocationReview=()=>{
+    const current=reviewForDraft(),status=form.querySelector('#allocation-review-status'),details=form.querySelector('#allocation-review-details');
+    if(!status||!details)return;
+    if(current){status.textContent='Reviewed';status.className='allocation-reviewed';details.textContent=`Confirmed by ${current.allocationReviewedBy} on ${new Date(current.allocationReviewedAt).toLocaleString()} · Reference ${current.allocationRegistrationReference}`;}
+    else{status.textContent='Needs review';status.className='allocation-needs-review';details.textContent=storedReview?'Registration or required forms changed. Confirm the allocation again.':'No administrator has confirmed these requirements for this tax year.';}
+  };
   const review=m.querySelector('#allocation-review');
-  form.querySelectorAll('select').forEach(el=>el.addEventListener('change',()=>{review.innerHTML='';}));
+  form.querySelectorAll('select').forEach(el=>el.addEventListener('change',()=>{review.innerHTML='';refreshAllocationReview();}));
+  form.querySelector('#confirm-allocation-review')?.addEventListener('click',()=>{
+    const profile=draftProfile(),result=TaxGuardAllocation.suggest(profile,selectedYear,forms);
+    if(result.blocked){review.innerHTML=`<div class="banner"><strong>Cannot confirm this allocation</strong>${result.issues.map(item=>`<p>${esc(item.message)}</p>`).join('')}</div>`;notify('Correct the conflicting registration details before confirming.');return;}
+    const previous=reviewForDraft()||storedReview||{},dialog=workspaceDialog();
+    dialog.classList.add('allocation-review-dialog');
+    dialog.innerHTML=`<h2>Confirm form allocation</h2><p>${esc(c.name||form.elements.name.value||'New client')} · Tax year ${selectedYear}</p><div class="allocation-review-summary"><strong>Selected forms</strong><p>${profile.forms.map(esc).join(', ')||'No forms selected'}</p>${result.suggestions.length?`<strong>Rule explanations</strong><ul>${result.suggestions.map(item=>`<li><b>${esc(item.code)}</b> — ${esc(item.reason)}</li>`).join('')}</ul>`:''}${result.issues.length?`<strong>Special cases requiring manual verification</strong><ul class="allocation-issue-list">${result.issues.map(item=>`<li>${esc(item.message)}</li>`).join('')}</ul>`:'<p class="allocation-clear">No special-case conflicts were detected by the current rules.</p>'}</div><form id="allocation-confirmation-form"><label>Registration / COR reference</label><input name="reference" required maxlength="200" value="${esc(previous.allocationRegistrationReference||'')}" placeholder="e.g. BIR COR dated 2026-01-15"><label>Review notes ${result.issues.length?'<span class="subtle">(required for special cases)</span>':''}</label><textarea name="notes" maxlength="1000" ${result.issues.length?'required minlength="10"':''} placeholder="Record what was checked and any manual decisions.">${esc(previous.allocationReviewNotes||'')}</textarea><p>Reviewer: <strong>${esc(currentUsername())}</strong>. Saving the client will create an immutable review-history entry.</p><div class="modal-actions"><button type="button" class="btn" id="cancel-allocation-review">Cancel</button><button class="btn primary">Confirm review</button></div></form>`;
+    dialog.querySelector('#cancel-allocation-review').onclick=()=>dismissWorkspaceDialog(dialog);
+    dialog.querySelector('#allocation-confirmation-form').onsubmit=e=>{
+      e.preventDefault();const data=new FormData(e.target),reference=String(data.get('reference')||'').trim(),notes=String(data.get('notes')||'').trim();
+      if(result.issues.length&&notes.length<10){notify('Explain how the special cases were verified using at least 10 characters.');return;}
+      confirmedAllocationReview={allocationReviewStatus:'reviewed',allocationReviewedBy:currentUsername(),allocationReviewedAt:new Date().toISOString(),allocationRegistrationReference:reference,allocationReviewNotes:notes,allocationReviewIssues:result.issues,allocationReviewFingerprint:TaxGuardAllocation.reviewFingerprint(profile)};
+      closeModal(dialog,refreshAllocationReview);
+    };
+    dialog.showModal();
+  });
+  refreshAllocationReview();
   m.querySelector('#suggest-client-forms').onclick=()=>{
     const profile=readProfile();
     const result=TaxGuardAllocation.suggest(profile,selectedYear,forms);
@@ -371,6 +412,7 @@ function editClient(id){
       if(codes.has('0619-E')){
         periods['0619-E']=[...new Set([...TaxGuardAllocation.expandedMonths,...filed.filter(f=>f.code==='0619-E').map(f=>f.period)])];
       }
+      refreshAllocationReview();
       review.innerHTML='<p>Suggestions applied to this draft. Review the checked forms, then save the client.</p>';
     };
   };
@@ -386,6 +428,9 @@ function editClient(id){
     if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){notify('Enter a valid client email address.');return;}
     profile.forms=selected;
     profile.periods=Object.fromEntries(Object.entries(periods).filter(([code])=>selected.includes(code)));
+    const allocationReview=reviewForDraft();
+    if(allocationReview)Object.assign(profile,allocationReview);
+    else profile.allocationReviewStatus='needs-review';
     const value={...(original||{type:profile.type,tax:profile.tax,forms:[]}),id:id||Date.now(),name,tin:tinValue,email,
       start:String(d.get('start')),status:String(d.get('status')),remarks:String(d.get('remarks')),
       customFields:{...c.customFields,...Object.fromEntries([...form.querySelectorAll('.custom-client-field')].map(input=>[input.dataset.field,input.value]))},
@@ -478,16 +523,50 @@ function filingAlertHTML(o, fileDateStr, isComplete){
     return `<div class="filing-modal-alert alert-early"><span class="alert-icon">⏳</span><div><strong>Early Filing Reminder</strong><p>${periodNote}It is currently early to file this return—the statutory deadline is still <b>${diffDays} days away</b> on <b>${esc(dueStr)}</b>. Ensure all transactions, withholding, and period ledgers are complete before submitting in advance.</p></div></div>`;
   }
 }
+function filingReversalHistoryHTML(k){
+  if(!database?.getFilingReversals)return '';
+  let rows=[];
+  try{rows=database.getFilingReversals(k)||[];}catch{return ''}
+  if(!rows.length)return '';
+  return `<section class="filing-reversal-history"><strong>Previous filing reversals</strong><p>This history is retained even after the obligation is filed again.</p>${rows.map(row=>`<article><div><b>Marked unfiled</b><span>${esc(row.reversedAt)} · ${esc(row.reversedBy)}</span></div><p>${esc(row.reason)}</p><small>Previous filing: ${esc(row.filingDate)} · Reference ${esc(row.referenceNumber||'—')}</small></article>`).join('')}</section>`;
+}
+function confirmFilingReversal(k,o,parent,returnClientId){
+  const confirmation=workspaceDialog();
+  confirmation.classList.add('filing-reversal-dialog');
+  confirmation.innerHTML=`<h2>Mark filing as unfiled?</h2><p>${esc(o.c.name)} · <strong>${esc(o.f.id)} ${esc(filingPeriodLabel(o.f,o.p,Number(k.split(':')[1])))}</strong></p><div class="filing-reversal-warning"><strong>This changes compliance progress.</strong><p>The obligation will return to Pending or Overdue based on its due date. The previous filing details, uploaded documents, and task assignment will remain available.</p></div><form id="filing-reversal-form"><label for="filing-reversal-reason">Reason for reversal</label><textarea id="filing-reversal-reason" name="reason" required minlength="10" maxlength="1000" placeholder="Explain why this filing must be marked as unfiled."></textarea><small>Required for the permanent audit history.</small><div class="modal-actions"><button type="button" class="btn" id="cancel-filing-reversal">Cancel</button><button class="btn danger" id="confirm-filing-reversal">Mark as unfiled</button></div></form>`;
+  confirmation.querySelector('#cancel-filing-reversal').onclick=()=>dismissWorkspaceDialog(confirmation);
+  confirmation.querySelector('#filing-reversal-form').onsubmit=e=>{
+    e.preventDefault();
+    const button=confirmation.querySelector('#confirm-filing-reversal'),reason=String(new FormData(e.target).get('reason')||'').trim();
+    if(reason.length<10){notify('Explain the reversal reason using at least 10 characters.');return;}
+    button.disabled=true;
+    try{
+      const result=database.reopenFiling(k,reason,databaseRevision);
+      databaseRevision=result.revision;state.filings=result.filings;
+      closeModal(confirmation,()=>closeModal(parent,()=>{
+        if(returnClientId){
+          const selector=document.querySelector('#modal');
+          if(selector?.querySelector('#choose-client-filing'))closeModal(selector,()=>clientModal(returnClientId,true));
+          else clientModal(returnClientId,true);
+        }
+      }));
+      render();notify('Filing marked as unfiled. Progress and deadline status were updated.');
+    }catch(error){button.disabled=false;notify('Filing not changed: '+error.message);try{restoreDatabase();render()}catch{}}
+  };
+  confirmation.showModal();
+  confirmation.querySelector('#filing-reversal-reason').focus();
+}
 function fileModal(k,returnClientId){
   const o=obligations().find(item=>item.key===k);
   if(!o)return;
   const m=workspaceDialog(),initialDate=o.filing?.date||today;
   const dueYear=Number(o.due.slice(0,4)),nextYear=dueYear>year;
-  m.innerHTML=`<h2>${o.filing?'Filing details':'Record filing'}</h2><p>${esc(o.c.name)}<br><strong>${o.f.id} · ${esc(filingPeriodLabel(o.f,o.p,year))}</strong> · Due ${o.due}</p>${nextYear?'<div class="filing-modal-alert alert-due-soon"><span class="alert-icon">⚠️</span><div><strong>Next-year due date</strong><p>This obligation belongs to the selected '+year+' filing year, but its due date falls in '+dueYear+'. It is shown for reference only and should be filed from the '+dueYear+' tax year.</p></div></div>':''}<div id="filing-alert-container">${filingAlertHTML(o,initialDate,!!o.filing)}</div><form id="filing-form"><label>Filing date</label><input type="date" name="date" required max="${today}" value="${initialDate}"><label>Confirmation / reference number</label><input name="reference" required value="${esc(o.filing?.reference||'')}" placeholder="Enter submission reference"><label>Remarks</label><input name="remarks" value="${esc(o.filing?.remarks||'')}" placeholder="Optional notes"><div class="filing-document-section"><label for="filing-document">Document (optional)</label><input id="filing-document" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" ${window.taxguardDB?.saveClientDocument?'':'disabled'}><small>Attach a PDF, PNG, JPEG, or WebP copy, up to 5 MB. It saves only when you confirm the filing.</small></div><div class="modal-actions"><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary" ${nextYear?'disabled':''}>Save filing</button></div></form>`;
+  m.innerHTML=`<h2>${o.filing?'Filing details':'Record filing'}</h2><p>${esc(o.c.name)}<br><strong>${o.f.id} · ${esc(filingPeriodLabel(o.f,o.p,year))}</strong> · Due ${o.due}</p>${nextYear?'<div class="filing-modal-alert alert-due-soon"><span class="alert-icon">⚠️</span><div><strong>Next-year due date</strong><p>This obligation belongs to the selected '+year+' filing year, but its due date falls in '+dueYear+'. It is shown for reference only and should be filed from the '+dueYear+' tax year.</p></div></div>':''}<div id="filing-alert-container">${filingAlertHTML(o,initialDate,!!o.filing)}</div>${filingReversalHistoryHTML(k)}<form id="filing-form"><label>Filing date</label><input type="date" name="date" required max="${today}" value="${initialDate}"><label>Confirmation / reference number</label><input name="reference" required value="${esc(o.filing?.reference||'')}" placeholder="Enter submission reference"><label>Remarks</label><input name="remarks" value="${esc(o.filing?.remarks||'')}" placeholder="Optional notes"><div class="filing-document-section"><label for="filing-document">Document (optional)</label><input id="filing-document" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" ${window.taxguardDB?.saveClientDocument?'':'disabled'}><small>Attach a PDF, PNG, JPEG, or WebP copy, up to 5 MB. It saves only when you confirm the filing.</small></div><div class="modal-actions">${o.filing&&isAdministrator()&&database?.reopenFiling?'<button type="button" class="btn danger" id="mark-filing-unfiled">Mark as unfiled</button>':''}<button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary" ${nextYear?'disabled':''}>Save filing</button></div></form>`;
   m.showModal();
   const dateInput=m.querySelector('#filing-form input[name="date"]'),alertContainer=m.querySelector('#filing-alert-container');
   dateInput?.addEventListener('input',()=>{alertContainer.innerHTML=filingAlertHTML(o,dateInput.value,!!o.filing);});
   m.querySelector('#cancel').onclick=()=>closeModal(m);
+  m.querySelector('#mark-filing-unfiled')?.addEventListener('click',()=>confirmFilingReversal(k,o,m,returnClientId));
   m.querySelector('#filing-form').onsubmit=async e=>{
     e.preventDefault();
     if(nextYear){notify('Switch to tax year '+dueYear+' before recording this filing.');return;}
@@ -628,7 +707,9 @@ function clientModal(id,reuse=false){
   const pending=total-filed-overdue;
   const pct=total?Math.round((filed/total)*100):0;
   const pulledOut=c.status==='Pulled out',annualStatus=pulledOut?'Pulled out':status(c,allObs);
-  const reviewNotice=c.reviewReason?`<div class="banner"><strong>Year review required</strong><p>${esc(c.reviewReason)} Use Edit client to complete this year's requirements. Progress below covers only the currently assigned forms.</p></div>`:'';
+  const inheritedReviewNotice=c.reviewReason?`<div class="banner"><strong>Year review required</strong><p>${esc(c.reviewReason)} Use Edit client to complete this year's requirements. Progress below covers only the currently assigned forms.</p></div>`:'';
+  const allocationNotice=c.allocationReviewStatus==='reviewed'?`<div class="allocation-client-review reviewed"><strong>Form allocation reviewed</strong><span>${esc(c.allocationReviewedBy)} · ${esc(c.allocationReviewedAt)} · ${esc(c.allocationRegistrationReference)}</span></div>`:`<div class="allocation-client-review needs-review"><strong>Form allocation needs review</strong><span>An administrator must verify the registration details and required forms for ${year}.</span></div>`;
+  const reviewNotice=inheritedReviewNotice+allocationNotice;
 
   const clientForms=forms.filter(f=>c.forms.includes(f.id));
   const formBreakdown=clientForms.map(f=>{
@@ -968,7 +1049,7 @@ function refreshCurrentDate() {
 if(typeof dashboard!=='undefined'){
 const dashboardWithoutTaskWorkload=dashboard;
 dashboard=function(){
-  const html=dashboardWithoutTaskWorkload(),marker='<div class="panel"><div class="panel-head"><div><h2>Recent filings</h2>';
+  const html=dashboardWithoutTaskWorkload(),marker='<div class="panel risk-radar">';
   return html.replace(marker,taskWorkloadPanel()+marker);
 };}
 
