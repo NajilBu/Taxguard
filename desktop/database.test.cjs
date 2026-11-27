@@ -857,7 +857,7 @@ test('Avatar initials resolve dynamically from username and firm (e.g. FeviRuth 
 test('Release package excludes live data, samples, tests, and development artifacts',()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const packaged=new Set(manifest.build.files);
-  assert.equal(manifest.version,'0.9.7');
+  assert.equal(manifest.version,'0.9.8');
   assert.equal(packaged.has('database/schema.sql'),true);
   assert.equal(packaged.has('database/default-forms.json'),true);
   assert.equal(packaged.has('database/**/*'),false);
@@ -869,4 +869,25 @@ test('Release package excludes live data, samples, tests, and development artifa
   assert.match(main,/app\.isPackaged \? path\.join\(app\.getPath\('userData'\),'taxguard\.db'\)/);
   assert.doesNotMatch(main,/seedSamples/);
   assert.match(main,/nodeIntegration:false,contextIsolation:true,sandbox:true/);
+});
+
+test('Regulatory deadline verification retains evidence and becomes stale after a schedule change',()=>{
+  const {file}=fixture();const store=new Store(file,root);
+  try{
+    const before=store.getRegulatoryVerifications(2026).find(item=>item.formCode==='2550-Q');
+    assert.equal(before.status,'unverified');
+    assert.throws(()=>store.verifyRegulatorySchedule({formCode:'2550-Q',taxYear:2026,sourceUrl:'https://example.com/calendar',sourceReference:'Unofficial source'},store.revision(),'admin'),/official bir\.gov\.ph/);
+    const verified=store.verifyRegulatorySchedule({formCode:'2550-Q',taxYear:2026,sourceUrl:'https://www.bir.gov.ph/tax-calendar',sourceReference:'BIR Tax Calendar 2026',notes:'Checked all quarterly dates.'},store.revision(),'admin');
+    assert.equal(verified.status.status,'verified');
+    assert.equal(verified.history.length,1);
+    assert.equal(verified.history[0].verifiedBy,'admin');
+    const forms=store.load().forms,form=forms.find(item=>item.id==='2550-Q');
+    form.overrides={...(form.overrides||{}),2026:{...(form.overrides?.[2026]||{}),Q1:'2026-04-28'}};
+    store.saveForms(forms,verified.revision);
+    const stale=store.getRegulatoryVerifications(2026).find(item=>item.formCode==='2550-Q');
+    assert.equal(stale.status,'stale');
+    const reverified=store.verifyRegulatorySchedule({formCode:'2550-Q',taxYear:2026,sourceUrl:'https://bir.gov.ph/revenue-issuances',sourceReference:'Revenue issuance confirming extension'},store.revision(),'admin');
+    assert.equal(reverified.status.status,'verified');
+    assert.equal(reverified.history.length,2);
+  }finally{store.close();}
 });

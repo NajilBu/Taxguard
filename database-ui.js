@@ -1211,7 +1211,14 @@ function confirmCreateUser(userData,onBack){
   m.showModal();
 
   m.querySelector('#btn-back-create-user')?.addEventListener('click',()=>{
-    dismissWorkspaceDialog(m);
+    // This confirmation is read-only. Close only the top layer so the
+    // underlying editor and its unsaved account draft remain untouched.
+    const editor=m.workspaceParent;
+    closeModal(m,()=>{
+      if(!editor?.isConnected)return;
+      editor.id='modal';
+      if(!editor.open)editor.showModal();
+    });
   });
 
   m.querySelector('#btn-confirm-create-user')?.addEventListener('click',()=>{

@@ -1,7 +1,7 @@
 {
   "name": "taxguard-desktop",
   "productName": "TaxGuard",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -60,11 +60,15 @@
     }
   },
   "devDependencies": {
-    "electron": "44.2.0",
+    "electron": "44.11.6",
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
-    "nodemailer": "^7.0.13"
+    "nodemailer": "^10.6.1"
+  },
+  "overrides": {
+    "minimatch": "11.0.9",
+    "uuid": "11.1.1"
   }
 }

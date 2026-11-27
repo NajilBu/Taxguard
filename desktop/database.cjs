@@ -7,9 +7,9 @@ const allocation=require('../form-allocation.js');
 
 const SCRYPT_N=16384,SCRYPT_R=8,SCRYPT_P=1,SCRYPT_BYTES=64;
 const SESSION_IDLE_MS=30*60*1000;
-const CURRENT_SCHEMA_VERSION=10;
-const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','filings:reopen','email:settings:get','email:settings:save','email:logs','email:preview','email:test','email:run','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
-const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','filings:reopen','email:settings:save','email:test','email:run','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
+const CURRENT_SCHEMA_VERSION=11;
+const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','filings:reopen','regulatory:verify','email:settings:get','email:settings:save','email:logs','email:preview','email:test','email:run','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
+const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','filings:reopen','regulatory:verify','email:settings:save','email:test','email:run','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
 function legacyPasswordHash(password){return crypto.createHash('sha256').update(String(password)).digest('hex')}
 function hashPassword(password) {
   const salt=crypto.randomBytes(16),derived=crypto.scryptSync(String(password),salt,SCRYPT_BYTES,{N:SCRYPT_N,r:SCRYPT_R,p:SCRYPT_P});
@@ -101,6 +101,7 @@ class Store {
     this.db.exec("CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('electron','browser')),expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at); CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,username TEXT NOT NULL,role TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary_json TEXT NOT NULL DEFAULT '{}'); CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(occurred_at DESC); CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(username); CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action); CREATE TABLE IF NOT EXISTS task_assignments(obligation_key TEXT PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,form_code TEXT NOT NULL,period TEXT NOT NULL,assigned_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Low','Normal','High','Urgent')),internal_due_date TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_task_assignments_user ON task_assignments(assigned_user_id); CREATE INDEX IF NOT EXISTS idx_task_assignments_year ON task_assignments(tax_year);");
     this.db.exec("CREATE TABLE IF NOT EXISTS filing_reversals(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,period TEXT NOT NULL,filing_date TEXT NOT NULL,reference_number TEXT NOT NULL DEFAULT '',remarks TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL,reversed_by TEXT NOT NULL,reversed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_filing_reversals_key ON filing_reversals(obligation_key,reversed_at DESC);");
     this.db.exec("CREATE TABLE IF NOT EXISTS allocation_review_history(id INTEGER PRIMARY KEY AUTOINCREMENT,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,status TEXT NOT NULL,reviewer TEXT NOT NULL,reviewed_at TEXT NOT NULL,registration_reference TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',issues_json TEXT NOT NULL DEFAULT '[]',forms_json TEXT NOT NULL DEFAULT '[]',profile_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_allocation_review_client_year ON allocation_review_history(client_id,tax_year,id DESC);");
+    this.db.exec("CREATE TABLE IF NOT EXISTS regulatory_verifications(id INTEGER PRIMARY KEY AUTOINCREMENT,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,schedule_fingerprint TEXT NOT NULL,source_url TEXT NOT NULL,source_reference TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',verified_by TEXT NOT NULL,verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_regulatory_verification_form_year ON regulatory_verifications(form_code,tax_year,id DESC);");
     this.db.exec("CREATE TABLE IF NOT EXISTS email_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),smtp_host TEXT NOT NULL DEFAULT '',smtp_port INTEGER NOT NULL DEFAULT 587,security TEXT NOT NULL DEFAULT 'starttls' CHECK(security IN ('starttls','tls','none')),smtp_user TEXT NOT NULL DEFAULT '',password_cipher TEXT NOT NULL DEFAULT '',sender_name TEXT NOT NULL DEFAULT '',sender_email TEXT NOT NULL DEFAULT '',recipient_mode TEXT NOT NULL DEFAULT 'internal' CHECK(recipient_mode IN ('client','internal','both')),recipients TEXT NOT NULL DEFAULT '',thresholds_json TEXT NOT NULL DEFAULT '[7,3,0,-1]',subject_template TEXT NOT NULL DEFAULT 'TaxGuard reminder: {form_code} for {client_name} is due {due_date}',body_template TEXT NOT NULL DEFAULT 'Client: {client_name}\\nForm: {form_code}\\nPeriod: {period}\\nDue date: {due_date}\\nAssigned to: {assigned_employee}\\nPriority: {priority}\\n\\nPlease review this filing in TaxGuard.',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT OR IGNORE INTO email_settings(id) VALUES(1); CREATE TABLE IF NOT EXISTS email_reminder_log(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,threshold TEXT NOT NULL,recipient TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('sent','failed','skipped')),subject TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(obligation_key,threshold,recipient,status)); CREATE INDEX IF NOT EXISTS idx_email_reminder_log_time ON email_reminder_log(attempted_at DESC);");
   }
   createMigrationBackup(from,to){
@@ -132,6 +133,7 @@ class Store {
       }
       else if(version===9)this.db.exec("CREATE TABLE IF NOT EXISTS filing_reversals(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,period TEXT NOT NULL,filing_date TEXT NOT NULL,reference_number TEXT NOT NULL DEFAULT '',remarks TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL,reversed_by TEXT NOT NULL,reversed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_filing_reversals_key ON filing_reversals(obligation_key,reversed_at DESC);");
       else if(version===10)this.db.exec("CREATE TABLE IF NOT EXISTS allocation_review_history(id INTEGER PRIMARY KEY AUTOINCREMENT,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,status TEXT NOT NULL,reviewer TEXT NOT NULL,reviewed_at TEXT NOT NULL,registration_reference TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',issues_json TEXT NOT NULL DEFAULT '[]',forms_json TEXT NOT NULL DEFAULT '[]',profile_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_allocation_review_client_year ON allocation_review_history(client_id,tax_year,id DESC);");
+      else if(version===11)this.db.exec("CREATE TABLE IF NOT EXISTS regulatory_verifications(id INTEGER PRIMARY KEY AUTOINCREMENT,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,schedule_fingerprint TEXT NOT NULL,source_url TEXT NOT NULL,source_reference TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',verified_by TEXT NOT NULL,verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_regulatory_verification_form_year ON regulatory_verifications(form_code,tax_year,id DESC);");
       else throw Error('Missing database migration '+version+'.');
       this.db.exec(`PRAGMA user_version=${version}; COMMIT`);
     }catch(error){try{this.db.exec('ROLLBACK')}catch{}throw Error(`Database migration ${version} failed: ${error.message}`);}
@@ -451,6 +453,7 @@ class Store {
     else if(action.startsWith('documents:')){entityType='document';entityId=String(data?.id||data?.clientId||'');summary={clientId:data?.clientId,filename:data?.filename,filingKey:data?.filingKey||''};}
     else if(action.startsWith('tasks:')){entityType='task';entityId=String(data?.obligationKey||'');summary={assignedUserId:data?.assignedUserId,priority:data?.priority,internalDueDate:data?.internalDueDate};}
     else if(action==='filings:reopen'){entityType='filing';entityId=String(data?.obligationKey||'');summary={reason:String(data?.reason||'').slice(0,1000)};}
+    else if(action==='regulatory:verify'){entityType='regulatory-verification';entityId=`${data?.formCode||''}:${data?.taxYear||''}`;summary={formCode:data?.formCode,taxYear:data?.taxYear,sourceReference:data?.sourceReference,sourceUrl:data?.sourceUrl};}
     else if(action.startsWith('email:')){entityType='email';summary={enabled:data?.enabled,recipientsChanged:data?.recipients!==undefined,templateChanged:data?.subjectTemplate!==undefined||data?.bodyTemplate!==undefined};}
     else if(action.startsWith('company:')){entityType='company';summary={name:data?.name,descriptionChanged:data?.description!==undefined,logoChanged:data?.logo!==undefined};}
     else if(action.startsWith('calendar:')){entityType='calendar';entityId=String(data?.id||'');summary={type:data?.rule_type,date:data?.rule_date,form:data?.form_code,period:data?.period};}
@@ -670,6 +673,56 @@ class Store {
   }
   getCalendarRules(){
     return this.db.prepare('SELECT id,rule_type,rule_date,label,form_code,tax_year,period,adjusted_due,source_url FROM calendar_rules ORDER BY rule_date,id').all();
+  }
+  regulatoryScheduleSnapshot(formCode,taxYear){
+    const code=required(formCode,'Form code'),year=Number(taxYear);
+    if(!Number.isInteger(year)||year<1000||year>9998)throw Error('Choose a valid tax year.');
+    const row=this.db.prepare('SELECT code,name,frequency,schedule_json FROM forms WHERE code=?').get(code);
+    if(!row)throw Error('Form no longer exists.');
+    const form={...JSON.parse(row.schedule_json||'{}'),id:row.code,name:row.name,frequency:row.frequency};
+    const rules=this.getCalendarRules(),holidays=new Set(rules.filter(rule=>rule.rule_type==='holiday').map(rule=>rule.rule_date));
+    const schedule=form.periods.map(period=>{
+      const extension=rules.filter(rule=>rule.rule_type==='extension'&&rule.form_code===code&&rule.tax_year===year&&rule.period===period).at(-1);
+      let dueDate=extension?.adjusted_due||scheduleDate(form,period,year);
+      if(!form.overrides?.[year]?.[period])for(let attempt=0;attempt<14;attempt++){
+        const value=new Date(dueDate+'T00:00:00Z'),day=value.getUTCDay();
+        if(day!==0&&day!==6&&!holidays.has(dueDate))break;
+        value.setUTCDate(value.getUTCDate()+1);dueDate=value.toISOString().slice(0,10);
+      }
+      return {period,dueDate};
+    });
+    const fingerprint=crypto.createHash('sha256').update(JSON.stringify({formCode:code,taxYear:year,schedule})).digest('hex');
+    return {formCode:code,formName:row.name,taxYear:year,schedule,fingerprint};
+  }
+  getRegulatoryVerifications(taxYear){
+    const year=Number(taxYear);
+    if(!Number.isInteger(year)||year<1000||year>9998)throw Error('Choose a valid tax year.');
+    const forms=this.db.prepare('SELECT code FROM forms ORDER BY code').all();
+    return forms.map(({code})=>{
+      const snapshot=this.regulatoryScheduleSnapshot(code,year);
+      const latest=this.db.prepare('SELECT id,form_code AS formCode,tax_year AS taxYear,schedule_fingerprint AS scheduleFingerprint,source_url AS sourceUrl,source_reference AS sourceReference,notes,verified_by AS verifiedBy,verified_at AS verifiedAt FROM regulatory_verifications WHERE form_code=? AND tax_year=? ORDER BY id DESC LIMIT 1').get(code,year);
+      return {...snapshot,status:latest?(latest.scheduleFingerprint===snapshot.fingerprint?'verified':'stale'):'unverified',verification:latest||null};
+    });
+  }
+  getRegulatoryVerificationHistory(formCode,taxYear){
+    const code=required(formCode,'Form code'),year=Number(taxYear);
+    if(!Number.isInteger(year)||year<1000||year>9998)throw Error('Choose a valid tax year.');
+    return this.db.prepare('SELECT id,form_code AS formCode,tax_year AS taxYear,schedule_fingerprint AS scheduleFingerprint,source_url AS sourceUrl,source_reference AS sourceReference,notes,verified_by AS verifiedBy,verified_at AS verifiedAt FROM regulatory_verifications WHERE form_code=? AND tax_year=? ORDER BY id DESC').all(code,year);
+  }
+  verifyRegulatorySchedule(data,expected,actor){
+    if(!data||typeof data!=='object')throw Error('Invalid verification record.');
+    const snapshot=this.regulatoryScheduleSnapshot(data.formCode,data.taxYear),sourceReference=required(data.sourceReference,'Official reference'),notes=String(data.notes||'').trim();
+    if(sourceReference.length>300||notes.length>1000)throw Error('Verification details are too long.');
+    let source;
+    try{source=new URL(String(data.sourceUrl||'').trim());}catch{throw Error('Enter the official BIR HTTPS source link.');}
+    if(source.protocol!=='https:'||!(source.hostname==='bir.gov.ph'||source.hostname.endsWith('.bir.gov.ph')))throw Error('Verification requires an official bir.gov.ph HTTPS source link.');
+    const reviewer=required(actor,'Reviewer');
+    this.transaction(()=>{
+      this.checkRevision(expected);
+      this.db.prepare('INSERT INTO regulatory_verifications(form_code,tax_year,schedule_fingerprint,source_url,source_reference,notes,verified_by) VALUES(?,?,?,?,?,?,?)').run(snapshot.formCode,snapshot.taxYear,snapshot.fingerprint,source.href,sourceReference,notes,reviewer);
+      this.bumpRevision();
+    });
+    return {revision:this.revision(),status:this.getRegulatoryVerifications(snapshot.taxYear).find(item=>item.formCode===snapshot.formCode),history:this.getRegulatoryVerificationHistory(snapshot.formCode,snapshot.taxYear)};
   }
   saveCalendarRule(rule){
     if(!rule||!['holiday','extension'].includes(rule.rule_type))throw Error('Choose a calendar rule type.');

@@ -1092,3 +1092,84 @@ go=function(target){assignmentFilter='all';priorityFilter='all';goWithoutTaskFil
 setInterval(refreshCurrentDate,60000);
 window.addEventListener('focus',refreshCurrentDate);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentDate();});
+
+// Manual regulatory evidence for the deadline schedule. This is deliberately
+// separate from future automatic BIR calendar retrieval: a beta administrator
+// records exactly which official source was checked for each form and tax year.
+function regulatoryVerificationFor(formCode,taxYear=year){
+  if(!database?.getRegulatoryVerifications)return null;
+  try{return database.getRegulatoryVerifications(taxYear).find(item=>item.formCode===formCode)||null;}
+  catch{return null;}
+}
+function regulatoryVerificationBadge(item){
+  const status=item?.status||'unverified',label=status==='verified'?'BIR source verified':status==='stale'?'Verification stale':'Not yet verified';
+  return `<span class="regulatory-badge regulatory-${status}">${esc(label)}</span>`;
+}
+function regulatoryVerificationNotice(formCode,taxYear=year){
+  const item=regulatoryVerificationFor(formCode,taxYear);
+  if(!item||item.status==='unverified')return '<div class="regulatory-notice regulatory-unverified"><strong>Deadline source not yet verified</strong><p>An administrator has not recorded an official BIR source for this form and tax year. Confirm the statutory date before filing.</p></div>';
+  if(item.status==='stale')return '<div class="regulatory-notice regulatory-stale"><strong>Deadline verification is stale</strong><p>The schedule changed after the last BIR source review. An administrator must verify the current dates again.</p></div>';
+  return `<div class="regulatory-notice regulatory-verified"><strong>Deadline source verified</strong><p>${esc(item.verification.sourceReference)} · ${esc(item.verification.verifiedBy)} · ${esc(item.verification.verifiedAt)}</p></div>`;
+}
+
+deadlines=function(){
+  let checks=[];try{checks=database?.getRegulatoryVerifications?.(year)||[]}catch{}
+  const byCode=new Map(checks.map(item=>[item.formCode,item]));
+  const counts={verified:0,stale:0,unverified:0};for(const form of forms)counts[byCode.get(form.id)?.status||'unverified']++;
+  return heading('Deadline reference','Review filing schedules and retain evidence of the official BIR source checked for each form and tax year.')+
+    `<div class="regulatory-summary"><strong>${counts.verified} verified</strong><span>${counts.stale} stale</span><span>${counts.unverified} unverified · ${year}</span></div>`+
+    `<div class="deadline-grid">${forms.map(f=>{const check=byCode.get(f.id);return `<button class="deadline-card" data-deadline="${esc(f.id)}"><div class="card-code">${esc(f.id)}</div><h2>${esc(f.name)}</h2><div class="card-meta"><span>${esc(f.frequency||(f.periods[0]==='Annual'?'Annual':f.id==='1601-C'?'Monthly':'Quarterly'))}</span><span>${f.periods.length} periods</span></div><div class="card-periods">${f.periods.slice(0,5).map(esc).join(' · ')}${f.periods.length>5?' · …':''}</div>${regulatoryVerificationBadge(check)}<span class="card-link">View schedule →</span></button>`}).join('')}</div>${calendarRulesPanel()}`;
+};
+
+function openRegulatoryVerificationDialog(form,parent,current){
+  const dialog=workspaceDialog(),history=database?.getRegulatoryVerificationHistory?.(form.id,year)||[];
+  dialog.classList.add('regulatory-verification-dialog');
+  dialog.innerHTML=`<h2>Verify ${esc(form.id)} schedule</h2><p>Tax year ${year}. Compare every displayed due date with the official BIR publication before confirming.</p><div class="regulatory-schedule-review">${form.periods.map(period=>`<div><strong>${esc(period)}</strong><span>${esc(due(form,period,year))}</span></div>`).join('')}</div><form id="regulatory-verification-form"><label>Official BIR source URL</label><input name="sourceUrl" type="url" required pattern="https://([A-Za-z0-9-]+\\.)*bir\\.gov\\.ph(/.*)?" value="${esc(current?.verification?.sourceUrl||'https://www.bir.gov.ph/')}" placeholder="https://www.bir.gov.ph/..."><small>Only an official bir.gov.ph HTTPS page or publication is accepted.</small><label>Revenue issuance / publication reference</label><input name="sourceReference" required maxlength="300" value="${esc(current?.verification?.sourceReference||'')}" placeholder="e.g. BIR Tax Calendar 2026 or Revenue Memorandum Circular no."><label>Review notes</label><textarea name="notes" maxlength="1000" placeholder="Record any assumptions, extensions, or cross-checks.">${esc(current?.verification?.notes||'')}</textarea><p>Reviewer: <strong>${esc(currentUsername())}</strong>. This creates a permanent history entry; it does not overwrite earlier reviews.</p><div class="modal-actions"><button type="button" class="btn" id="cancel-regulatory-verification">Cancel</button><button class="btn primary">Confirm BIR source review</button></div></form>${history.length?`<section class="regulatory-history"><h3>Previous reviews</h3>${history.slice(0,5).map(row=>`<article><strong>${esc(row.sourceReference)}</strong><span>${esc(row.verifiedAt)} · ${esc(row.verifiedBy)}</span><a href="${esc(row.sourceUrl)}" target="_blank" rel="noopener">Open official source</a></article>`).join('')}</section>`:''}`;
+  dialog.querySelector('#cancel-regulatory-verification').onclick=()=>dismissWorkspaceDialog(dialog);
+  dialog.querySelector('#regulatory-verification-form').onsubmit=event=>{
+    event.preventDefault();const button=event.submitter;button.disabled=true;
+    const data=new FormData(event.target);
+    try{
+      const result=database.verifyRegulatorySchedule({formCode:form.id,taxYear:year,sourceUrl:String(data.get('sourceUrl')),sourceReference:String(data.get('sourceReference')),notes:String(data.get('notes'))},databaseRevision);
+      databaseRevision=result.revision;
+      closeModal(dialog,()=>closeModal(parent,()=>{render();deadlineModal(form.id)}));
+      notify(`${form.id} schedule verified against the recorded BIR source.`);
+    }catch(error){button.disabled=false;notify('Verification not saved: '+error.message);}
+  };
+  dialog.showModal();
+}
+
+function openDeadlineScheduleEditor(form,parent){
+  const editor=workspaceDialog();
+  editor.innerHTML=`<h2>Edit ${esc(form.id)} schedule</h2><p>Tax year ${year}. Period names are fixed; change only the due date.</p><form id="schedule-form"><div class="schedule-edit-list">${form.periods.map(period=>`<div class="schedule-edit-row"><span class="schedule-period">${esc(period)}</span><input type="hidden" name="period" value="${esc(period)}"><input type="date" name="date" required value="${esc(due(form,period,year))}"></div>`).join('')}</div><div class="deadline-note">Saving a changed schedule automatically makes its previous BIR verification stale.</div><div class="modal-actions"><button type="button" class="btn" id="cancel-edit">Cancel</button><button class="btn primary">Save schedule</button></div></form>`;
+  editor.querySelector('#cancel-edit').onclick=()=>dismissWorkspaceDialog(editor);
+  editor.querySelector('#schedule-form').onsubmit=event=>{
+    event.preventDefault();const data=new FormData(event.target),periods=data.getAll('period'),dates=data.getAll('date');
+    form.overrides=form.overrides||{};form.overrides[year]=Object.fromEntries(periods.map((period,index)=>[period,dates[index]]));
+    try{saveForms();closeModal(editor,()=>closeModal(parent,()=>{render();deadlineModal(form.id)}));notify('Schedule updated. Its prior source verification is stale until reviewed again.');}
+    catch{}
+  };
+  editor.showModal();
+}
+
+deadlineModal=function(id){
+  const form=forms.find(item=>item.id===id);if(!form)return;
+  const dialog=workspaceDialog(),check=regulatoryVerificationFor(id,year),history=database?.getRegulatoryVerificationHistory?.(id,year)||[];
+  dialog.innerHTML=`<h2>${esc(form.id)}</h2><p>${esc(form.name)} · Tax year ${year}</p><div class="regulatory-detail-head">${regulatoryVerificationBadge(check)}${check?.verification?`<span>Reviewed ${esc(check.verification.verifiedAt)} by ${esc(check.verification.verifiedBy)}</span>`:'<span>No official source review has been recorded.</span>'}</div><div class="modal-schedule">${form.periods.map(period=>`<div><strong>${esc(period)}</strong><span>${esc(due(form,period,year))}</span></div>`).join('')}</div>${check?.verification?`<div class="regulatory-source"><strong>${esc(check.verification.sourceReference)}</strong><a href="${esc(check.verification.sourceUrl)}" target="_blank" rel="noopener">Open official BIR source ↗</a>${check.verification.notes?`<p>${esc(check.verification.notes)}</p>`:''}</div>`:''}${history.length>1?`<p class="subtle">${history.length} source-review records retained for this form and year.</p>`:''}<div class="modal-actions"><button type="button" class="btn" id="cancel">Close</button>${isAdministrator()?'<button type="button" class="btn" id="edit-schedule">Edit schedule</button><button type="button" class="btn primary" id="verify-deadline-schedule">Verify BIR source</button>':''}</div>`;
+  dialog.querySelector('#cancel').onclick=()=>closeModal(dialog);
+  dialog.querySelector('#edit-schedule')?.addEventListener('click',()=>openDeadlineScheduleEditor(form,dialog));
+  dialog.querySelector('#verify-deadline-schedule')?.addEventListener('click',()=>openRegulatoryVerificationDialog(form,dialog,check));
+  dialog.showModal();
+};
+
+if(typeof fileModal!=='undefined'){
+  const fileModalWithoutRegulatoryNotice=fileModal;
+  fileModal=function(obligationKey,returnClientId){
+    fileModalWithoutRegulatoryNotice(obligationKey,returnClientId);
+    const taxYear=Number(String(obligationKey).split(':')[1]),formCode=String(obligationKey).split(':')[2];
+    const form=[...document.querySelectorAll('dialog[open] #filing-form')].at(-1);
+    if(!form||form.parentElement.querySelector('.regulatory-notice'))return;
+    const anchor=form.parentElement.querySelector('.filing-task-section')||form;
+    anchor.insertAdjacentHTML('beforebegin',regulatoryVerificationNotice(formCode,taxYear));
+  };
+}

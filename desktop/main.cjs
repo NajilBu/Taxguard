@@ -109,6 +109,9 @@ else app.whenReady().then(async()=>{
       else if(action==='filings:history')value=db.getFilingReversals(data?.obligationKey);
       else if(action==='filings:reopen')value=db.reopenFiling(data,revision,session.username);
       else if(action==='allocation:history')value=db.getAllocationReviewHistory(data?.clientId,data?.taxYear);
+      else if(action==='regulatory:list')value=db.getRegulatoryVerifications(data?.taxYear);
+      else if(action==='regulatory:history')value=db.getRegulatoryVerificationHistory(data?.formCode,data?.taxYear);
+      else if(action==='regulatory:verify')value=db.verifyRegulatorySchedule(data,revision,session.username);
       else if(action==='email:settings:get')value=db.getEmailSettings();
       else if(action==='email:logs')value=db.getEmailReminderLogs(data?.limit);
       else if(action==='company:get')value=db.getCompanyName();
