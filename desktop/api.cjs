@@ -39,6 +39,7 @@ process.stdin.on('end',async()=>{
     else if(action==='company:profile:get')value=store.getCompanyProfile();
     else if(action==='company:profile:save')value=store.saveCompanyProfile(data);
     else if(action==='documents:list')value=store.listClientDocuments(data?.clientId);
+    else if(action==='documents:archive')value=store.listArchiveDocuments();
     else if(action==='documents:save')value=store.saveClientDocument(data);
     else if(action==='documents:get')value=store.getClientDocument(data?.id);
     else if(action==='documents:delete')value=store.deleteClientDocument(data?.id);

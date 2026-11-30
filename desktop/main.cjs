@@ -119,6 +119,7 @@ else app.whenReady().then(async()=>{
       else if(action==='company:profile:get')value=db.getCompanyProfile();
       else if(action==='company:profile:save')value=db.saveCompanyProfile(data);
       else if(action==='documents:list')value=db.listClientDocuments(data?.clientId);
+      else if(action==='documents:archive')value=db.listArchiveDocuments();
       else if(action==='documents:save')value=db.saveClientDocument(data);
       else if(action==='documents:get')value=db.getClientDocument(data?.id);
       else if(action==='documents:delete')value=db.deleteClientDocument(data?.id);

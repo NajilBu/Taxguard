@@ -104,6 +104,10 @@ test('Client documents persist and remain linked to filing records',()=>{
   assert.equal(listed.length,1);store.close();store=new Store(file,root);
   assert.equal(store.getClientDocument(listed[0].id).content_base64,content);
   assert.equal(store.listClientDocuments(1)[0].filing_key,'1:2026:2550-Q:Q1');
+  const archive=store.listArchiveDocuments();
+  assert.equal(archive.length,1);
+  assert.equal(archive[0].client_name,client.name);
+  assert.equal(archive[0].filing_key,'1:2026:2550-Q:Q1');
   assert.equal(store.deleteClientDocument(listed[0].id).length,0);
   store.close();
 });

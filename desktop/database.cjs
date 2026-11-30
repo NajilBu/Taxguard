@@ -7,7 +7,7 @@ const allocation=require('../form-allocation.js');
 
 const SCRYPT_N=16384,SCRYPT_R=8,SCRYPT_P=1,SCRYPT_BYTES=64;
 const SESSION_IDLE_MS=30*60*1000;
-const CURRENT_SCHEMA_VERSION=11;
+const CURRENT_SCHEMA_VERSION=12;
 const ADMIN_ACTIONS=new Set(['users:list','users:save','users:delete','company:save','company:profile:save','forms','tasks:save','tasks:delete','filings:reopen','regulatory:verify','email:settings:get','email:settings:save','email:logs','email:preview','email:test','email:run','data:preview-import','data:import','data:read-xlsx','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore','audit:list']);
 const AUDITED_ACTIONS=new Set(['save','forms','users:save','users:delete','company:save','company:profile:save','tasks:save','tasks:delete','filings:reopen','regulatory:verify','email:settings:save','email:test','email:run','documents:save','documents:delete','data:import','clients:import-csv','clients:import-xlsx','clients:fields:save','clients:fields:rename','calendar:save','calendar:delete','records:import','backup:restore']);
 function legacyPasswordHash(password){return crypto.createHash('sha256').update(String(password)).digest('hex')}
@@ -134,6 +134,7 @@ class Store {
       else if(version===9)this.db.exec("CREATE TABLE IF NOT EXISTS filing_reversals(id INTEGER PRIMARY KEY AUTOINCREMENT,obligation_key TEXT NOT NULL,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,period TEXT NOT NULL,filing_date TEXT NOT NULL,reference_number TEXT NOT NULL DEFAULT '',remarks TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL,reversed_by TEXT NOT NULL,reversed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_filing_reversals_key ON filing_reversals(obligation_key,reversed_at DESC);");
       else if(version===10)this.db.exec("CREATE TABLE IF NOT EXISTS allocation_review_history(id INTEGER PRIMARY KEY AUTOINCREMENT,client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,tax_year INTEGER NOT NULL,status TEXT NOT NULL,reviewer TEXT NOT NULL,reviewed_at TEXT NOT NULL,registration_reference TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',issues_json TEXT NOT NULL DEFAULT '[]',forms_json TEXT NOT NULL DEFAULT '[]',profile_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_allocation_review_client_year ON allocation_review_history(client_id,tax_year,id DESC);");
       else if(version===11)this.db.exec("CREATE TABLE IF NOT EXISTS regulatory_verifications(id INTEGER PRIMARY KEY AUTOINCREMENT,form_code TEXT NOT NULL,tax_year INTEGER NOT NULL,schedule_fingerprint TEXT NOT NULL,source_url TEXT NOT NULL,source_reference TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',verified_by TEXT NOT NULL,verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_regulatory_verification_form_year ON regulatory_verifications(form_code,tax_year,id DESC);");
+      else if(version===12)this.db.exec("CREATE INDEX IF NOT EXISTS idx_client_documents_filing ON client_documents(filing_key);");
       else throw Error('Missing database migration '+version+'.');
       this.db.exec(`PRAGMA user_version=${version}; COMMIT`);
     }catch(error){try{this.db.exec('ROLLBACK')}catch{}throw Error(`Database migration ${version} failed: ${error.message}`);}
@@ -771,6 +772,9 @@ class Store {
     const id=Number(clientId);
     if(!Number.isSafeInteger(id)||id<=0)throw Error('Invalid client ID.');
     return this.db.prepare('SELECT id,client_id,filing_key,filename,mime_type,created_at FROM client_documents WHERE client_id=? ORDER BY created_at DESC,id DESC').all(id);
+  }
+  listArchiveDocuments(){
+    return this.db.prepare('SELECT d.id,d.client_id,d.filing_key,d.filename,d.mime_type,d.created_at,c.name AS client_name,c.tin AS client_tin FROM client_documents d JOIN clients c ON c.id=d.client_id ORDER BY d.created_at DESC,d.id DESC').all();
   }
   saveClientDocument(data){
     const clientId=Number(data?.clientId),filename=required(data?.filename,'Document filename');

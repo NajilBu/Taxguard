@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('taxguardDB',{
   getCompanyProfile:()=>call('company:profile:get'),
   saveCompanyProfile:(profile)=>call('company:profile:save',profile),
   listClientDocuments:(clientId)=>call('documents:list',{clientId}),
+  listArchiveDocuments:()=>call('documents:archive'),
   saveClientDocument:(documentData)=>call('documents:save',documentData),
   getClientDocument:(id)=>call('documents:get',{id}),
   deleteClientDocument:(id)=>call('documents:delete',{id}),

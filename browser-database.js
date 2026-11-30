@@ -39,6 +39,7 @@
     previewDataImport:(payload,sections)=>call('data:preview-import',{payload,sections}),
     importData:(payload,sections,revision)=>call('data:import',{payload,sections},revision),
     listClientDocuments:(clientId)=>call('documents:list',{clientId}),
+    listArchiveDocuments:()=>call('documents:archive'),
     saveClientDocument:(documentData)=>call('documents:save',documentData),
     getClientDocument:(id)=>call('documents:get',{id}),
     deleteClientDocument:(id)=>call('documents:delete',{id}),
