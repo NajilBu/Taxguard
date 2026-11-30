@@ -1227,3 +1227,50 @@ if(typeof fileModal!=='undefined'){
     anchor.insertAdjacentHTML('beforebegin',regulatoryVerificationNotice(formCode,taxYear));
   };
 }
+
+function taxguardAssistantReply(question){
+  const text=String(question||'').trim(),q=text.toLowerCase();
+  const help=(message,pageTarget,pageLabel)=>({message,pageTarget,pageLabel});
+  if(!text)return help('Ask me how to use TaxGuard, such as “How do I record a filing?”');
+  if(/\b(hello|hi|help|what can you do)\b/.test(q))return help('I can guide you through clients, filing records, assignments, documents, deadlines, reminders, reports, transfers, backup, and settings. I only explain the system; I do not submit returns or change records for you.');
+  if(/\b(record|save|add|create).*(filing|return)|\bfiling.*(record|save|add|create)\b/.test(q))return help('Open Compliance tracker, select the client and form row, enter the actual filing date and BIR confirmation/reference number, optionally attach the proof, then choose Save filing. TaxGuard tracks the submission; it does not file directly with BIR.','tracker','Open Compliance tracker');
+  if(/\b(assign|assignment|staff|internal deadline|task)\b/.test(q))return help('Open a filing from Compliance tracker, then use Assign filing task. The internal deadline is your team’s target date before the statutory BIR due date; it does not change the BIR deadline.','tracker','Open Compliance tracker');
+  if(/\b(document|attachment|archive|receipt|proof)\b/.test(q))return help('Attach the tax form, payment confirmation, or supporting evidence while saving a filing. Use Filing archive to search stored documents by client, year, form, or period and preview a document by clicking its row.','archive','Open Filing archive');
+  if(/\b(deadline|due date|holiday|weekend|extension|bir source|verify)\b/.test(q))return help('Use Deadline reference to review the schedule. Weekend due dates move to the next working day. An administrator can add holidays or extensions and record the official BIR source review for a form and year.','deadlines','Open Deadline reference');
+  if(/\b(pull.?out|pull.?in|service gap)\b/.test(q))return help('Use Client directory → View PULLOUT to pause a client’s service. Existing filings remain available, while unfiled periods in the service gap stay excluded. Pull in again by selecting the first day of resumed service.','clients','Open Client directory');
+  if(/\b(email|reminder|smtp)\b/.test(q))return help('An administrator configures the sender, SMTP connection, recipients, timing, and message template in Settings. Reminder checks only send while TaxGuard is open, and they prevent duplicate reminders for the same filing threshold.','settings','Open Settings');
+  if(/\b(export|import|excel|backup|restore)\b/.test(q))return help('Use Settings for client-and-filing Excel transfer. Select the clients and year range before exporting or importing. Use full SQLite backup and restore for a complete workspace copy, including accounts and configuration.','settings','Open Settings');
+  if(/\b(report|pdf|summary|audit log)\b/.test(q))return help('Open Settings → Compliance & Audit Reports, choose the report card, then choose the clients and year range before opening a preview or exporting PDF or Excel.','settings','Open Settings');
+  if(/\b(client|profile|tin|form allocation|registration)\b/.test(q))return help('Use Client directory to add or edit a client. Confirm the client’s registration and selected forms before saving the allocation review. A tax-profile or form change requires the allocation to be reviewed again.','clients','Open Client directory');
+  if(/\b(password|user|account|role|sign.?out)\b/.test(q))return help('Administrators manage accounts and roles in Settings. Passwords are stored securely and cannot be displayed. Signing out clears the active session; sign in again with the relevant account.','settings','Open Settings');
+  return help(`I do not have a specific answer for “${text}”. Try asking about filing, assignments, documents, deadlines, clients, reminders, reports, Excel transfer, backup, or accounts.`);
+}
+function createTaxguardAssistantPanel(){
+  let panel=document.querySelector('#ai-chatbox-panel');if(panel)return panel;
+  panel=document.createElement('section');panel.id='ai-chatbox-panel';panel.hidden=true;panel.setAttribute('aria-label','Taxy, your helpful bot');
+  panel.innerHTML=`<div class="ai-chatbox-head"><div><span>✦ Taxy</span><small>Your helpful TaxGuard bot</small></div><button type="button" class="ai-chatbox-close" id="close-ai-chatbox" aria-label="Close Taxy">×</button></div><div class="ai-chatbox-notice">Free and local. Taxy explains TaxGuard features only and does not submit BIR returns, edit records, or send data online.</div><div class="ai-chatbox-messages" id="ai-chatbox-messages" aria-live="polite"></div><div class="ai-chatbox-prompts" id="ai-chatbox-prompts"><button type="button" data-ai-prompt="How do I record a filing?">Record a filing</button><button type="button" data-ai-prompt="How do I assign a staff task?">Assign a task</button><button type="button" data-ai-prompt="Where are documents stored?">Find documents</button><button type="button" data-ai-prompt="How do reminders work?">Email reminders</button></div><form class="ai-chatbox-form" id="ai-chatbox-form"><input id="ai-chatbox-input" maxlength="500" autocomplete="off" placeholder="Ask Taxy about TaxGuard…" aria-label="Ask Taxy"><button class="btn primary">Send</button></form>`;
+  document.body.append(panel);
+  const messages=panel.querySelector('#ai-chatbox-messages'),input=panel.querySelector('#ai-chatbox-input'),form=panel.querySelector('#ai-chatbox-form'),prompts=panel.querySelector('#ai-chatbox-prompts');
+  let thinking=false;
+  const scrollToLatest=()=>requestAnimationFrame(()=>messages.scrollTo({top:messages.scrollHeight,behavior:'smooth'}));
+  const append=(role,message,reply)=>{messages.insertAdjacentHTML('beforeend',`<article class="ai-chat-message ${role}"><strong>${role==='user'?'You':'Taxy'}</strong><p>${esc(message)}</p>${reply?.pageTarget?`<button type="button" class="link" data-ai-go="${esc(reply.pageTarget)}">${esc(reply.pageLabel||'Open page')} →</button>`:''}</article>`);scrollToLatest();};
+  const setBusy=busy=>{thinking=busy;input.disabled=busy;form.querySelector('button').disabled=busy;prompts.querySelectorAll('button').forEach(button=>button.disabled=busy);};
+  const ask=question=>{const value=String(question||'').trim();if(!value||thinking)return;append('user',value);input.value='';setBusy(true);messages.insertAdjacentHTML('beforeend','<article class="ai-chat-message assistant ai-chat-typing" aria-label="Taxy is thinking"><strong>Taxy</strong><span><i></i><i></i><i></i></span></article>');scrollToLatest();setTimeout(()=>{messages.querySelector('.ai-chat-typing')?.remove();const reply=taxguardAssistantReply(value);append('assistant',reply.message,reply);setBusy(false);if(!panel.hidden)input.focus();},550);};
+  append('assistant',`You are on ${({dashboard:'Overview',clients:'Client directory',tracker:'Compliance tracker',archive:'Filing archive',deadlines:'Deadline reference',settings:'Settings'}[page]||'TaxGuard')}. What would you like help with?`);
+  panel.querySelector('#close-ai-chatbox').onclick=()=>{panel.hidden=true;document.querySelector('#open-ai-chatbox')?.setAttribute('aria-expanded','false');};
+  form.onsubmit=event=>{event.preventDefault();ask(input.value);};
+  prompts.onclick=event=>{const button=event.target.closest('[data-ai-prompt]');if(button)ask(button.dataset.aiPrompt);};
+  messages.onclick=event=>{const button=event.target.closest('[data-ai-go]');if(!button)return;go(button.dataset.aiGo);};
+  return panel;
+}
+function openTaxguardAssistant(){
+  const panel=createTaxguardAssistantPanel(),opening=panel.hidden;panel.hidden=!opening;
+  const toggle=document.querySelector('#open-ai-chatbox');toggle?.setAttribute('aria-expanded',String(opening));
+  if(opening)panel.querySelector('#ai-chatbox-input')?.focus();
+}
+const aiChatboxButton=document.querySelector('#open-ai-chatbox');
+if(aiChatboxButton){aiChatboxButton.textContent='✦ Taxy';aiChatboxButton.setAttribute('aria-label','Open Taxy, your helpful bot');}
+aiChatboxButton?.setAttribute('aria-controls','ai-chatbox-panel');
+aiChatboxButton?.setAttribute('aria-expanded','false');
+aiChatboxButton?.removeAttribute('aria-haspopup');
+aiChatboxButton?.addEventListener('click',openTaxguardAssistant);
