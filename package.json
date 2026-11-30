@@ -1,7 +1,9 @@
 {
   "name": "taxguard-desktop",
   "productName": "TaxGuard",
-  "version": "0.9.8-beta.5",
+  "version": "0.9.8",
+  "shortVersion": "0.9.8.5",
+  "shortVersionWindows": "0.9.8.5",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -13,7 +15,7 @@
     "test:browser": "electron desktop/browser-smoke.cjs"
   },
   "build": {
-    "buildVersion": "0.9.8.5",
+    "buildNumber": "5",
     "appId": "ph.taxguard.compliance",
     "productName": "TaxGuard",
     "directories": {
