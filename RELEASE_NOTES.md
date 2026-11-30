@@ -1,6 +1,6 @@
-# TaxGuard 0.9.8.5 Beta
+# TaxGuard 0.9.9 Beta
 
-TaxGuard 0.9.8.5 packages the current client-feedback beta source candidate, including the Filing archive and document-preview workflow. It retains the 0.9.8 review controls around form allocation, filing corrections, and statutory deadline evidence.
+TaxGuard 0.9.9 packages the current client-feedback beta source candidate, including the Filing archive and document-preview workflow. It retains the 0.9.8 review controls around form allocation, filing corrections, and statutory deadline evidence.
 
 ## Beta completion changes
 

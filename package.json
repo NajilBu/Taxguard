@@ -1,9 +1,7 @@
 {
   "name": "taxguard-desktop",
   "productName": "TaxGuard",
-  "version": "0.9.8",
-  "shortVersion": "0.9.8.5",
-  "shortVersionWindows": "0.9.8.5",
+  "version": "0.9.9",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -15,7 +13,6 @@
     "test:browser": "electron desktop/browser-smoke.cjs"
   },
   "build": {
-    "buildNumber": "5",
     "appId": "ph.taxguard.compliance",
     "productName": "TaxGuard",
     "directories": {
@@ -56,10 +53,10 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName} Setup 0.9.8.5.${ext}"
+      "artifactName": "${productName} Setup 0.9.9.${ext}"
     },
     "portable": {
-      "artifactName": "${productName}-0.9.8.5.${ext}"
+      "artifactName": "${productName}-0.9.9.${ext}"
     }
   },
   "devDependencies": {
