@@ -13,7 +13,7 @@
     "test:browser": "electron desktop/browser-smoke.cjs"
   },
   "build": {
-    "buildVersion": "5",
+    "buildVersion": "0.9.8.5",
     "appId": "ph.taxguard.compliance",
     "productName": "TaxGuard",
     "directories": {
